@@ -23,7 +23,6 @@
       el.classList.remove("flex");
     });
 
-    // Ставим медиаплееры на паузу при переключении файлов
     const audioEl = document.getElementById("audioPreviewEl");
     if (audioEl && !audioEl.paused) audioEl.pause();
     const videoEl = document.getElementById("videoPreviewEl");
@@ -39,7 +38,6 @@
     el.classList.add("flex");
   }
 
-  // Статус-бар редактора: позиция курсора, количество строк и размер
   function updateCodeStats() {
     const ta = document.getElementById("codeTextarea");
     const posEl = document.getElementById("cursorPosLabel");
@@ -59,7 +57,6 @@
     statsEl.textContent = `${totalLines} стр • ${DC.formatBytes(bytes)}`;
   }
 
-  // Получить URL ресурса (из IndexedDB или встроенного content)
   async function resolveAssetPreviewUrl(file) {
     if (!file) return "";
     if (file.storage === "idb" && file.assetId) {
@@ -68,36 +65,41 @@
     return file.content || "";
   }
 
-  // Скачать активный медиафайл обратно на устройство
+  // Скачать активный медиафайл обратно на устройство (работает и в браузере, и в APK)
   async function downloadActiveAsset() {
     const file = DC.getActiveFile();
     if (!file) return;
-    let url = "";
-    let revokeLater = false;
 
-    if (file.storage === "idb" && file.assetId) {
-      const rec = await DC.idb.getAsset(file.assetId);
-      if (!rec || !rec.blob) {
-        DC.showToast("Файл не найден в локальной памяти устройства");
+    const filename = file.path.split("/").pop() || "file";
+    const mime = file.mime || DC.getMimeFromPath(file.path);
+    let blob = null;
+
+    try {
+      if (file.storage === "idb" && file.assetId) {
+        const rec = await DC.idb.getAsset(file.assetId);
+        if (!rec || !rec.blob) {
+          DC.showToast("Файл не найден в локальной памяти устройства");
+          return;
+        }
+        blob = rec.blob;
+      } else if (typeof file.content === "string" && file.content.startsWith("data:")) {
+        const res = await fetch(file.content);
+        blob = await res.blob();
+      } else if (file.content) {
+        blob = new Blob([file.content], { type: mime });
+      } else {
+        DC.showToast("Файл пуст");
         return;
       }
-      url = URL.createObjectURL(rec.blob);
-      revokeLater = true;
-    } else if (file.content) {
-      url = file.content;
-    } else {
-      DC.showToast("Файл пуст");
-      return;
-    }
 
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.path.split("/").pop() || "file";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    if (revokeLater) setTimeout(() => URL.revokeObjectURL(url), 1000);
-    DC.showToast("Скачивание началось");
+      const result = await DC.saveFileUniversal(blob, filename, mime);
+      if (result.ok && result.mode === "web") {
+        DC.showToast(`Файл ${filename} скачан!`);
+      }
+    } catch (err) {
+      console.error("Asset download error:", err);
+      DC.showToast("Не удалось скачать файл");
+    }
   }
 
   function copyActivePath() {
@@ -131,7 +133,6 @@
     pathEl.textContent = file.path;
     iconEl.textContent = DC.getFileIcon(file);
 
-    // 1. Текстовый редактор кода
     if (file.kind === "file") {
       showViewer("codeEditorWrap");
       toolsBar.classList.remove("hidden");
@@ -144,7 +145,7 @@
 
     toolsBar.classList.add("hidden");
     const assetUrl = await resolveAssetPreviewUrl(file);
-    if (myToken !== editorRenderToken) return; // Пользователь уже кликнул другой файл
+    if (myToken !== editorRenderToken) return;
 
     const sizeBytes = file.storage === "idb"
       ? (file.size || 0)
@@ -152,7 +153,6 @@
     const storageTag = file.storage === "idb" ? "IndexedDB" : "Встроен (облако)";
     const missingText = !assetUrl ? " • нет на этом устройстве (перезагрузите файл)" : "";
 
-    // 2. Картинка
     if (file.kind === "image") {
       showViewer("imageViewerWrap");
       document.getElementById("imagePreviewEl").src = assetUrl || "";
@@ -162,7 +162,6 @@
       return;
     }
 
-    // 3. Аудио-плеер
     if (file.kind === "audio") {
       showViewer("audioViewerWrap");
       const audioEl = document.getElementById("audioPreviewEl");
@@ -175,7 +174,6 @@
       return;
     }
 
-    // 4. Видео-плеер
     if (file.kind === "video") {
       showViewer("videoViewerWrap");
       const videoEl = document.getElementById("videoPreviewEl");
@@ -188,7 +186,6 @@
       return;
     }
 
-    // 5. Шрифты и любые другие бинарные ресурсы
     showViewer("genericViewerWrap");
     document.getElementById("genericFileIcon").textContent = DC.getFileIcon(file);
     document.getElementById("genericFileName").textContent = file.path.split("/").pop();
@@ -224,7 +221,7 @@
   };
 
   // =========================================================================
-  // 2. ЖИВОЕ ПРЕВЬЮ (С ПОДДЕРЖКОЙ ВСЕХ МЕДИА ИЗ INDEXEDDB)
+  // 2. ЖИВОЕ ПРЕВЬЮ И СКАЧИВАНИЕ 1 ФАЙЛА HTML (РАБОТАЕТ И В APK, И В БРАУЗЕРЕ)
   // =========================================================================
   DC.updateStudioPreview = async function () {
     const myToken = ++previewRenderToken;
@@ -243,24 +240,21 @@
     iframe.srcdoc = html;
   };
 
-  // Скачать весь проект одним HTML-файлом (встраивает медиа как dataURL)
   DC.downloadBundledHtml = async function () {
     DC.flushEditorToState();
     const proj = DC.getActiveProject();
     if (!proj) return;
     DC.showToast("Собираю автономный HTML...");
+
     const html = await DC.bundleProjectToHTMLAsync(proj, { mode: "dataurl" });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
     const safe = (proj.name || "duocraft_app").replace(/[^a-zA-Zа-яА-Я0-9_-]/g, "_");
-    a.download = `${safe}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    DC.showToast("Файл HTML скачан!");
+    const filename = `${safe}.html`;
+
+    const result = await DC.saveFileUniversal(blob, filename, "text/html");
+    if (result.ok && result.mode === "web") {
+      DC.showToast(`Файл ${filename} скачан!`);
+    }
   };
 
   // =========================================================================
@@ -284,7 +278,6 @@
     ta.addEventListener("keyup", updateCodeStats);
     ta.addEventListener("click", updateCodeStats);
 
-    // Tab -> 2 пробела
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Tab") {
         e.preventDefault();
@@ -296,7 +289,6 @@
       }
     });
 
-    // Анимация диска аудио-плеера при воспроизведении
     const audioEl = document.getElementById("audioPreviewEl");
     const discEl = document.getElementById("audioDiscIcon");
     if (audioEl && discEl) {
@@ -305,7 +297,6 @@
       audioEl.addEventListener("ended", () => discEl.classList.remove("is-playing"));
     }
 
-    // Кнопки панели редактора
     document.getElementById("saveNowBtn").addEventListener("click", async () => {
       await DC.saveWorkspaceNow(true);
       await DC.updateStudioPreview();
@@ -354,7 +345,6 @@
       DC.showToast("Поле очищено");
     });
 
-    // Кнопки копирования пути и скачивания в просмотрщиках медиа
     document.getElementById("copyImagePathBtn").addEventListener("click", copyActivePath);
     document.getElementById("copyAudioPathBtn").addEventListener("click", copyActivePath);
     document.getElementById("copyVideoPathBtn").addEventListener("click", copyActivePath);
@@ -365,7 +355,6 @@
     document.getElementById("downloadVideoAssetBtn").addEventListener("click", downloadActiveAsset);
     document.getElementById("downloadGenericAssetBtn").addEventListener("click", downloadActiveAsset);
 
-    // Обновить превью и скачать 1 файл HTML
     document.getElementById("refreshPreviewBtn").addEventListener("click", () => {
       DC.updateStudioPreview();
       DC.showToast("Превью обновлено");
@@ -374,19 +363,16 @@
     document.getElementById("downloadSingleHtmlQuickBtn").addEventListener("click", DC.downloadBundledHtml);
     document.getElementById("apkDownloadHtmlBtn").addEventListener("click", DC.downloadBundledHtml);
 
-    // Модалка горячих клавиш
     document.getElementById("openShortcutsBtn").addEventListener("click", () => DC.openModal("shortcutsModal"));
     document.getElementById("closeShortcutsBtn").addEventListener("click", () => DC.closeModal("shortcutsModal"));
     document.getElementById("shortcutsModal").addEventListener("click", (e) => {
       if (e.target.id === "shortcutsModal") DC.closeModal("shortcutsModal");
     });
 
-    // Глобальные горячие клавиши
     window.addEventListener("keydown", async (e) => {
       const mod = e.ctrlKey || e.metaKey;
       const key = (e.key || "").toLowerCase();
 
-      // Ctrl + Shift + S -> отправить партнёру
       if (mod && e.shiftKey && key === "s") {
         e.preventDefault();
         const proj = DC.getActiveProject();
@@ -397,7 +383,6 @@
         return;
       }
 
-      // Ctrl + S -> сохранить и обновить превью
       if (mod && !e.shiftKey && key === "s") {
         e.preventDefault();
         await DC.saveWorkspaceNow(true);
@@ -406,7 +391,6 @@
         return;
       }
 
-      // Ctrl + K -> быстрый поиск файлов
       if (mod && key === "k") {
         e.preventDefault();
         if (DC.state.mainMode !== "studio" && typeof DC.setMainMode === "function") {
@@ -420,7 +404,6 @@
         return;
       }
 
-      // Ctrl + Enter -> принудительно обновить превью
       if (mod && e.key === "Enter") {
         e.preventDefault();
         await DC.updateStudioPreview();
@@ -428,13 +411,11 @@
         return;
       }
 
-      // Escape -> закрыть активные модалки
       if (e.key === "Escape") {
         DC.closeAllClosableModals();
         return;
       }
 
-      // Shift + ? (вне инпутов) -> открыть шпаргалку по клавишам
       const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
       if (e.key === "?" && tag !== "input" && tag !== "textarea" && tag !== "select") {
         DC.openModal("shortcutsModal");
