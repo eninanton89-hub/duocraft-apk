@@ -2,11 +2,15 @@ name: Build DuoCraft APK
 
 on:
   push:
-    branches: [ main ]
+    paths:
+      - 'app-config.json'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -17,34 +21,45 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Prepare Web App
+      - name: Read App Config
+        id: cfg
         run: |
-          mkdir -p www
-          if [ -f index.html ]; then
-            cp index.html www/index.html
-          elif [ ! -f www/index.html ]; then
-            echo "<h1>DuoCraft App</h1>" > www/index.html
-          fi
+          APP_NAME=$(node -e "const c=require('./app-config.json'); console.log(c.appName || 'DuoCraft App')")
+          APP_ID=$(node -e "const c=require('./app-config.json'); console.log(c.appId || 'com.duocraft.app')")
+          echo "app_name=$APP_NAME" >> $GITHUB_OUTPUT
+          echo "app_id=$APP_ID" >> $GITHUB_OUTPUT
 
-      - name: Initialize Capacitor & Build APK
+      - name: Install Capacitor & Build APK
         run: |
+          rm -rf android package.json package-lock.json capacitor.config.*
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "DuoCraft" "com.duocraft.app" --web-dir=www
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem @capacitor/share
+          npx cap init "${{ steps.cfg.outputs.app_name }}" "${{ steps.cfg.outputs.app_id }}" --web-dir www
           npx cap add android
           npx cap sync android
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../duocraft-app.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: duocraft-app-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: duocraft-apk
+          path: duocraft-app.apk
+          retention-days: 7
+
+      - name: Publish Latest APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: DuoCraft Latest APK
+          body: "Автоматически собранный APK из студии DuoCraft 2.0"
+          files: duocraft-app.apk
+          overwrite_files: true
