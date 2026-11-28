@@ -63,7 +63,6 @@
       .join("/");
   }
 
-  // Загрузка текстового или бинарного (already base64) файла в репозиторий через GitHub Contents API
   async function githubPutFile({ owner, repo, token, path, contentBase64, contentStr, message }) {
     const encodedPath = encodeRepoPath(path);
     const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
@@ -73,7 +72,6 @@
       "Content-Type": "application/json"
     };
 
-    // 1. Проверяем, есть ли файл, чтобы получить его текущий SHA
     let sha = null;
     const getRes = await fetch(apiUrl, { headers, cache: "no-store" });
     if (getRes.ok) {
@@ -85,7 +83,6 @@
       throw new Error(`Ошибка GitHub при проверке ${path} (код ${getRes.status}).`);
     }
 
-    // 2. Загружаем обновлённый файл
     const b64 = typeof contentBase64 === "string" ? contentBase64 : utf8ToBase64(contentStr || "");
     const body = { message, content: b64 };
     if (sha) body.sha = sha;
@@ -152,31 +149,25 @@
   }
 
   // =========================================================================
-  // 2. УМНОЕ СКАЧИВАНИЕ ЧИСТОГО .APK ЧЕРЕЗ GITHUB API + РАСПАКОВКА ZIP (JSZIP)
+  // 2. УМНОЕ СКАЧИВАНИЕ ЧИСТОГО .APK (GITHUB API + JSZIP + NATIVE ANDROID)
   // =========================================================================
-  function triggerBlobDownload(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  async function saveApkBlob(blob, filename) {
+    const result = await DC.saveFileUniversal(
+      blob,
+      filename,
+      "application/vnd.android.package-archive"
+    );
+    if (result.ok && result.mode === "web") {
+      DC.showToast(`Чистый ${filename} скачан! 🎉`);
+    }
+    return result;
   }
 
-  // Проверяет сигнатуру ZIP (PK\x03\x04) и распаковывает .apk прямо в браузере через JSZip
   async function extractApkFromBlobIfZip(blob) {
     const headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
     const isZip = headBytes[0] === 0x50 && headBytes[1] === 0x4b;
 
-    if (!isZip) {
-      return blob; // Уже чистый бинарный APK (или не ZIP)
-    }
-
-    // Примечание: сам .apk по формату тоже ZIP (содержит AndroidManifest.xml / classes.dex).
-    // Если внутри архива лежит файл *.apk — значит это обёртка-артефакт GitHub Actions и его надо распаковать!
-    if (typeof window.JSZip === "undefined") {
+    if (!isZip || typeof window.JSZip === "undefined") {
       return blob;
     }
 
@@ -189,7 +180,6 @@
       return new Blob([apkBuffer], { type: "application/vnd.android.package-archive" });
     }
 
-    // Если внутри нет вложенного .apk, но есть AndroidManifest.xml — значит сам blob и есть чистый .apk
     return new Blob([blob], { type: "application/vnd.android.package-archive" });
   }
 
@@ -237,15 +227,14 @@
               const rawBlob = await zipRes.blob();
               dlLabel.textContent = "Распаковываю чистый .apk...";
               const apkBlob = await extractApkFromBlobIfZip(rawBlob);
-              triggerBlobDownload(apkBlob, safeFileName);
-              DC.showToast(`Чистый ${safeFileName} скачан! 🎉`);
+              await saveApkBlob(apkBlob, safeFileName);
               return;
             }
           }
         }
       }
 
-      // СТРАТЕГИЯ 2: Получаем реальный asset из релиза latest-apk через GitHub Releases API (без 404)
+      // СТРАТЕГИЯ 2: Получаем asset из релиза latest-apk через GitHub Releases API (без 404)
       dlLabel.textContent = "Проверяю релиз latest-apk...";
       const relUrl = `https://api.github.com/repos/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/releases/tags/latest-apk`;
       const relRes = await fetch(relUrl, { headers: apiHeaders, cache: "no-store" });
@@ -257,7 +246,6 @@
 
         if (apkAsset) {
           dlLabel.textContent = "Загружаю .apk из релиза...";
-          // Пробуем авторизованное скачивание через asset API URL (работает и для приватных репозиториев)
           try {
             const binRes = await fetch(apkAsset.url, {
               headers: {
@@ -268,15 +256,13 @@
             if (binRes.ok) {
               const rawBlob = await binRes.blob();
               const apkBlob = await extractApkFromBlobIfZip(rawBlob);
-              triggerBlobDownload(apkBlob, safeFileName);
-              DC.showToast(`Готовый ${safeFileName} скачан! 🎉`);
+              await saveApkBlob(apkBlob, safeFileName);
               return;
             }
           } catch (corsErr) {
             console.warn("Release asset fetch CORS fallback:", corsErr);
           }
 
-          // СТРАТЕГИЯ 3 (фоллбек для публичных репо, если браузер заблокировал CORS-редирект S3)
           if (apkAsset.browser_download_url) {
             window.open(apkAsset.browser_download_url, "_blank", "noopener,noreferrer");
             DC.showToast("Открыл прямую ссылку на скачивание APK");
@@ -319,7 +305,7 @@
     try {
       setApkStatusUI({
         title: "Обновляю build-apk.yml на GitHub...",
-        desc: "Записываем актуальный workflow с поддержкой www/, upload-artifact и Releases.",
+        desc: "Записываем актуальный workflow с поддержкой www/, Filesystem/Share, upload-artifact и Releases.",
         stateKind: "working",
         progress: 50
       });
@@ -330,12 +316,12 @@
         token: gh.token,
         path: ".github/workflows/build-apk.yml",
         contentStr: DC.BUILD_APK_YAML,
-        message: "DuoCraft 2.0: update build-apk.yml workflow"
+        message: "DuoCraft 2.0: update build-apk.yml with native Android Filesystem & Share"
       });
 
       setApkStatusUI({
         title: "build-apk.yml успешно обновлён!",
-        desc: "Workflow актуален — теперь можно запускать сборку APK с медиафайлами и прямым скачиванием.",
+        desc: "Workflow актуален — теперь пересоберите DuoCraft APK, чтобы заработало сохранение файлов прямо на телефон.",
         stateKind: "success",
         progress: 100
       });
@@ -368,24 +354,20 @@
       if (norm.toLowerCase() === "index.html") hasIndexHtml = true;
 
       if (f.storage === "idb" && f.assetId) {
-        // Тяжёлый медиафайл / шрифт / GIF из IndexedDB -> чистый Base64 напрямую в www/<path>
         const base64 = await DC.idb.getBase64(f.assetId);
         if (base64) {
           entries.push({ path: `www/${norm}`, contentBase64: base64 });
         }
       } else if (f.kind === "image" && typeof f.content === "string" && f.content.startsWith("data:")) {
-        // Лёгкая встроенная картинка -> вырезаем префикс data:...;base64, и кладём как файл в www/<path>
         const commaIdx = f.content.indexOf(",");
         if (commaIdx > 0) {
           entries.push({ path: `www/${norm}`, contentBase64: f.content.slice(commaIdx + 1) });
         }
       } else {
-        // Текстовый файл (HTML, CSS, JS, JSON, SVG...)
         entries.push({ path: `www/${norm}`, contentStr: f.content || "" });
       }
     }
 
-    // Если в проекте нет index.html — генерируем его через сборщик, чтобы Capacitor не выдал ошибку
     if (!hasIndexHtml) {
       const fallbackHtml = DC.bundleProjectToHTML(proj);
       entries.unshift({ path: "www/index.html", contentStr: fallbackHtml });
@@ -444,9 +426,8 @@
       });
 
       const wwwFiles = await collectProjectFilesForWww(proj);
-      const totalUploads = wwwFiles.length + 1; // + app-config.json
+      const totalUploads = wwwFiles.length + 1;
 
-      // 1. Поочерёдно загружаем все файлы проекта (включая аудио, видео, фото, шрифты) в www/
       for (let i = 0; i < wwwFiles.length; i++) {
         const entry = wwwFiles[i];
         const pct = 10 + Math.round(((i + 1) / totalUploads) * 38);
@@ -468,7 +449,6 @@
         });
       }
 
-      // 2. Загружаем app-config.json ПОСЛЕДНИМ — он триггерит workflow build-apk.yml один раз
       setApkStatusUI({
         title: "Запускаю облачную сборку APK...",
         desc: "Обновляем app-config.json и отправляем сигнал GitHub Actions.",
@@ -491,7 +471,6 @@
         message: `DuoCraft: build APK for ${appName}`
       });
 
-      // На случай если в репозитории старый workflow без триггера на app-config.json — пробуем дёрнуть workflow_dispatch
       try {
         await fetch(
           `https://api.github.com/repos/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/actions/workflows/build-apk.yml/dispatches`,
@@ -544,7 +523,6 @@
 
           const data = await res.json();
           const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
-          // Берём самый свежий запуск, созданный после старта
           const run = runs.find((r) => new Date(r.created_at).getTime() >= startedAt - 25000);
           if (!run) return;
 
@@ -584,7 +562,7 @@
 
               setApkStatusUI({
                 title: "APK успешно собран!",
-                desc: `Приложение «${appName}» готово. Нажмите зелёную кнопку — чистый .apk скачается напрямую через GitHub API (без 404 и без ручной распаковки).`,
+                desc: `Приложение «${appName}» готово. Нажмите зелёную кнопку — чистый .apk сохранится прямо на устройство.`,
                 stateKind: "success",
                 progress: 100,
                 showDownload: true,
