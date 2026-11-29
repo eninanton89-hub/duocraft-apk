@@ -1,0 +1,11 @@
+{
+  "display_name": "Gothic VN & RPG Engine",
+  "loading_order": 1,
+  "requires": [],
+  "optional": [],
+  "js": "js/index.js",
+  "css": "css/style.css",
+  "author": "Квэлис / DuoCraft",
+  "version": "1.0.0",
+  "homePage": ""
+}
