@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Готическая новелла — Рендер-окно</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Philosopher:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #141019;
+      --panel: #1d1624;
+      --card: #261d30;
+      --card-hover: #322440;
+      --text: #f7f1f6;
+      --muted: #bca9be;
+      --accent: #e06c9f;
+      --accent-soft: rgba(224, 108, 159, 0.24);
+      --gold: #e8c38a;
+      --border: #3d2e4c;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      background: radial-gradient(circle at top, #241932 0%, var(--bg) 72%);
+      color: var(--text);
+      font-family: "Philosopher", Georgia, serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 6px;
+    }
+
+    .vn-window {
+      position: relative;
+      width: 100%;
+      max-width: 430px;
+      height: min(95dvh, 800px);
+      background: #100c16;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Сцена 9:16 без битой иконки */
+    .vn-scene-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 34%, rgba(224, 108, 159, 0.16), transparent 58%),
+        radial-gradient(circle at 50% 72%, rgba(232, 195, 138, 0.08), transparent 62%),
+        linear-gradient(180deg, #1a1324 0%, #100c18 65%, #0b0811 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      text-align: center;
+      transition: filter 0.35s ease;
+    }
+
+    .vn-scene-bg.phase-morning { filter: brightness(0.95) contrast(1.02) saturate(0.95); }
+    .vn-scene-bg.phase-day { filter: brightness(1.0) contrast(1.0) saturate(1.0); }
+    .vn-scene-bg.phase-evening { filter: brightness(0.82) contrast(1.08) saturate(1.1) hue-rotate(-8deg); }
+    .vn-scene-bg.phase-night { filter: brightness(0.56) contrast(1.14) saturate(0.75) hue-rotate(12deg); }
+
+    .vn-scene-caption {
+      border: 1px dashed rgba(232, 195, 138, 0.32);
+      border-radius: 16px;
+      padding: 10px 14px;
+      background: rgba(20, 15, 28, 0.52);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+      max-width: 245px;
+    }
+
+    .vn-scene-caption strong {
+      display: block;
+      color: var(--gold);
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    .vn-weather-fx {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    .vn-weather-fx.weather-fog {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 35%, rgba(208, 200, 224, 0.22), rgba(18, 14, 26, 0.54));
+    }
+
+    .vn-weather-fx.weather-rain {
+      opacity: 1;
+      background:
+        linear-gradient(180deg, rgba(16, 20, 32, 0.24), rgba(10, 12, 20, 0.48)),
+        repeating-linear-gradient(
+          104deg,
+          rgba(215, 226, 246, 0.16) 0px,
+          rgba(215, 226, 246, 0.16) 1px,
+          transparent 1px,
+          transparent 14px
+        );
+    }
+
+    .vn-weather-fx.weather-storm {
+      opacity: 1;
+      background:
+        linear-gradient(180deg, rgba(15, 11, 24, 0.42), rgba(8, 6, 14, 0.66)),
+        repeating-linear-gradient(
+          108deg,
+          rgba(226, 210, 245, 0.22) 0px,
+          rgba(226, 210, 245, 0.22) 1.5px,
+          transparent 1.5px,
+          transparent 11px
+        );
+    }
+
+    /* Компактный верхний HUD */
+    .vn-top-hud {
+      position: relative;
+      z-index: 4;
+      padding: 7px 9px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: linear-gradient(180deg, rgba(12, 9, 18, 0.88) 0%, rgba(12, 9, 18, 0) 100%);
+    }
+
+    .vn-hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .vn-badge {
+      background: rgba(29, 22, 36, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px 8px;
+      font-size: 10.5px;
+      line-height: 1.28;
+      backdrop-filter: blur(6px);
+    }
+
+    .vn-loc-badge {
+      font-weight: 700;
+      color: var(--text);
+      max-width: 215px;
+    }
+
+    .vn-dt-badge {
+      color: var(--gold);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .vn-btn-bar {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .vn-pill-btn {
+      background: rgba(38, 29, 48, 0.92);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-family: "Philosopher", sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .vn-pill-btn:hover,
+    .vn-pill-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+    }
+
+    /* Выдвижная панель */
+    .vn-drawer {
+      display: none;
+      background: rgba(24, 18, 32, 0.96);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 8px 10px;
+      max-height: 190px;
+      overflow-y: auto;
+    }
+
+    .vn-drawer.open {
+      display: block;
+    }
+
+    .vn-drawer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--gold);
+      padding-bottom: 5px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .vn-route-btn {
+      width: 100%;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 9px;
+      margin-bottom: 5px;
+      font-family: "Philosopher", sans-serif;
+      font-size: 11.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .vn-route-btn:hover {
+      background: var(--card-hover);
+    }
+
+    .vn-route-btn.is-back {
+      border-color: rgba(232, 195, 138, 0.65);
+      background: rgba(54, 40, 68, 0.96);
+    }
+
+    .vn-route-mins {
+      color: var(--gold);
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+
+    .vn-info-row {
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 11.5px;
+      line-height: 1.35;
+    }
+
+    .vn-info-row:last-child {
+      border-bottom: none;
+    }
+
+    .vn-info-row strong {
+      color: var(--gold);
+    }
+
+    /* Нижний блок чата + ввод */
+    .vn-bottom-dock {
+      position: relative;
+      z-index: 4;
+      padding: 5px 9px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: linear-gradient(0deg, rgba(11, 8, 17, 0.95) 0%, rgba(11, 8, 17, 0) 100%);
+    }
+
+    .vn-chat-card {
+      background: rgba(24, 18, 32, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 7px 9px;
+      backdrop-filter: blur(8px);
+    }
+
+    .vn-chat-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      margin-bottom: 4px;
+    }
+
+    .vn-zone-label {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .vn-post-counter {
+      color: var(--muted);
+    }
+
+    .vn-chat-log {
+      max-height: 104px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      line-height: 1.38;
+    }
+
+    .vn-msg {
+      padding: 5px 8px;
+      border-radius: 11px;
+      background: rgba(38, 29, 48, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .vn-msg.user {
+      background: rgba(224, 108, 159, 0.18);
+      border-color: rgba(224, 108, 159, 0.38);
+      text-align: right;
+    }
+
+    .vn-msg-who {
+      font-size: 10px;
+      color: var(--gold);
+      font-weight: 700;
+      margin-bottom: 1px;
+    }
+
+    .vn-chat-tools {
+      display: flex;
+      gap: 4px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+
+    .vn-mini-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-family: "Philosopher", sans-serif;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .vn-mini-btn:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .vn-input-box {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      background: rgba(29, 22, 36, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 4px 6px 4px 10px;
+    }
+
+    .vn-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: "Philosopher", sans-serif;
+      font-size: 12.5px;
+    }
+
+    .vn-input::placeholder {
+      color: var(--muted);
+    }
+
+    .vn-send-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 11px;
+      padding: 5px 11px;
+      font-family: "Philosopher", sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="vn-window">
+    <div class="vn-scene-bg phase-day" id="vnSceneBg">
+      <div class="vn-scene-caption">
+        <strong id="vnSceneTitle">Сцена 9:16</strong>
+        <span id="vnSceneHint">Область картинки и кат-сцен (без битой иконки, когда фон не задан)</span>
+      </div>
+    </div>
+    <div class="vn-weather-fx weather-fog" id="vnWeatherLayer"></div>
+
+    <div class="vn-top-hud">
+      <div class="vn-hud-row">
+        <div class="vn-badge vn-loc-badge" id="vnLocBadge">ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)</div>
+        <div class="vn-badge vn-dt-badge" id="vnDtBadge">14 июля · 13:00<br />день · Туман</div>
+      </div>
+
+      <div class="vn-btn-bar">
+        <button type="button" class="vn-pill-btn active" data-panel="map">↩ Карта</button>
+        <button type="button" class="vn-pill-btn" data-panel="inv">🎒 Рюкзак</button>
+        <button type="button" class="vn-pill-btn" data-panel="mem">📜 Связи и память</button>
+        <button type="button" class="vn-pill-btn" id="vnWeatherRandom">🎲 Погода</button>
+      </div>
+
+      <div class="vn-drawer open" id="panel-map">
+        <div class="vn-drawer-head">
+          <span>Переходы рядом</span>
+          <span style="font-size:10px;color:var(--muted);">Туман войны: ???</span>
+        </div>
+        <div id="vnRoutesContainer"></div>
+      </div>
+
+      <div class="vn-drawer" id="panel-inv">
+        <div class="vn-drawer-head">
+          <span>Рюкзак</span>
+          <span>Монеты: 50</span>
+        </div>
+        <div class="vn-info-row"><strong>Масляный фонарь ×1</strong> — Закрытый фонарь для тёмных коридоров и ночного леса.</div>
+        <div class="vn-info-row"><strong>Потускневший ключ ×1</strong> — Старый ключ с затёртой меткой от закрытой двери.</div>
+      </div>
+
+      <div class="vn-drawer" id="panel-mem">
+        <div class="vn-drawer-head">
+          <span>Архивариус и связи</span>
+          <span id="panelPostBadge">Постов: 2 / 30</span>
+        </div>
+        <div class="vn-info-row"><strong>Дамиан Вальден:</strong> общее 0/100 · романтика 0/100 · доверие 0/100 · враждебность 0/100</div>
+        <div class="vn-info-row"><strong>Дариан Рэйвен:</strong> общее 0/100 · романтика 0/100 · доверие 0/100 · враждебность 0/100</div>
+        <div class="vn-info-row"><strong>Элиан Вейн:</strong> общее 0/100 · романтика 0/100 · доверие 0/100 · враждебность 0/100</div>
+        <div class="vn-info-row"><strong>Люциан Морт:</strong> общее 0/100 · романтика 0/100 · доверие 0/100 · враждебность 0/100</div>
+        <div class="vn-info-row"><strong>Дамиэль:</strong> общее 0/100 · романтика 0/100 · доверие 0/100 · враждебность 0/100</div>
+        <div class="vn-info-row"><strong>Сводка архивариуса:</strong> каждые 30 сообщений или по «Сводка сейчас».</div>
+      </div>
+    </div>
+
+    <div class="vn-bottom-dock">
+      <div class="vn-chat-card">
+        <div class="vn-chat-meta">
+          <span class="vn-zone-label" id="vnZoneLabel">ПОМЕСТЬЕ КВЭЛИС</span>
+          <span class="vn-post-counter" id="vnPostCounter">Постов: 2 / 30</span>
+        </div>
+        <div class="vn-chat-log" id="vnChatLog">
+          <div class="vn-msg">
+            <div class="vn-msg-who">Сцена</div>
+            Туман медленно стелется у кованых ворот. Впереди тихий двор поместья.
+          </div>
+          <div class="vn-msg user">
+            <div class="vn-msg-who">Квэлис Вандер</div>
+            Осматриваю ворота и прислушиваюсь к шагам за оградой.
+          </div>
+        </div>
+        <div class="vn-chat-tools">
+          <button type="button" class="vn-mini-btn" id="vnReplyBtn">Ответ ИИ</button>
+          <button type="button" class="vn-mini-btn" id="vnSwipeBtn">Свайп</button>
+          <button type="button" class="vn-mini-btn" id="vnUndoBtn">Удалить посл.</button>
+        </div>
+      </div>
+
+      <form class="vn-input-box" id="vnForm">
+        <input type="text" class="vn-input" id="vnInput" placeholder="Написать реплику Квэлиса или «Сводка сейчас»..." autocomplete="off" />
+        <button type="submit" class="vn-send-btn">Отправить</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const locations = {
+      "ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)": {
+        zone: "ПОМЕСТЬЕ КВЭЛИС",
+        indoor: false,
+        neighbors: [
+          { id: "ГЛАВНЫЙ ЗАЛ И ГОСТИНАЯ (ПОМЕСТЬЕ КВЭЛИС)", mins: 6 },
+          { id: "КОНЮШНИ И ТРЕНИРОВОЧНЫЙ УГОЛОК (ПОМЕСТЬЕ КВЭЛИС)", mins: 5 },
+          { id: "ТЁМНЫЙ ЛЕС (ПОМЕСТЬЕ КВЭЛИС)", mins: 12 },
+          { id: "???", mins: 20 }
+        ]
+      },
+      "ГЛАВНЫЙ ЗАЛ И ГОСТИНАЯ (ПОМЕСТЬЕ КВЭЛИС)": {
+        zone: "ПОМЕСТЬЕ КВЭЛИС",
+        indoor: true,
+        neighbors: [
+          { id: "ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)", mins: 6 },
+          { id: "ПОКОИ КВЭЛИСА (ПОМЕСТЬЕ КВЭЛИС)", mins: 4 }
+        ]
+      },
+      "ПОКОИ КВЭЛИСА (ПОМЕСТЬЕ КВЭЛИС)": {
+        zone: "ПОМЕСТЬЕ КВЭЛИС",
+        indoor: true,
+        neighbors: [
+          { id: "ГЛАВНЫЙ ЗАЛ И ГОСТИНАЯ (ПОМЕСТЬЕ КВЭЛИС)", mins: 4 }
+        ]
+      },
+      "КОНЮШНИ И ТРЕНИРОВОЧНЫЙ УГОЛОК (ПОМЕСТЬЕ КВЭЛИС)": {
+        zone: "ПОМЕСТЬЕ КВЭЛИС",
+        indoor: false,
+        neighbors: [
+          { id: "ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)", mins: 5 },
+          { id: "ТЁМНЫЙ ЛЕС (ПОМЕСТЬЕ КВЭЛИС)", mins: 10 }
+        ]
+      },
+      "ТЁМНЫЙ ЛЕС (ПОМЕСТЬЕ КВЭЛИС)": {
+        zone: "ПОМЕСТЬЕ КВЭЛИС",
+        indoor: false,
+        neighbors: [
+          { id: "ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)", mins: 12 },
+          { id: "КОНЮШНИ И ТРЕНИРОВОЧНЫЙ УГОЛОК (ПОМЕСТЬЕ КВЭЛИС)", mins: 10 }
+        ]
+      }
+    };
+
+    const state = {
+      currentLoc: "ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)",
+      previousLoc: "ГЛАВНЫЙ ЗАЛ И ГОСТИНАЯ (ПОМЕСТЬЕ КВЭЛИС)",
+      minutes: 13 * 60,
+      weather: { cls: "weather-fog", label: "Туман" },
+      postCount: 2,
+      swipeIdx: 0
+    };
+
+    const weatherPool = [
+      { cls: "", label: "Ясно" },
+      { cls: "weather-fog", label: "Туман" },
+      { cls: "weather-rain", label: "Дождь" },
+      { cls: "weather-storm", label: "Гроза" }
+    ];
+
+    const swipes = [
+      "За коваными воротами слышатся ровные шаги по мокрому камню. Тень задерживается у фонаря.",
+      "Ветер приносит запах сырой листвы и старого железа. Вдали тускло мерцают окна дома."
+    ];
+
+    function getPhaseInfo(totalMins) {
+      const h = Math.floor((totalMins % 1440) / 60);
+      if (h >= 5 && h < 11) return { cls: "phase-morning", name: "утро" };
+      if (h >= 11 && h < 17) return { cls: "phase-day", name: "день" };
+      if (h >= 17 && h < 22) return { cls: "phase-evening", name: "вечер" };
+      return { cls: "phase-night", name: "ночь" };
+    }
+
+    function formatClock(totalMins) {
+      const m = totalMins % 1440;
+      const hh = String(Math.floor(m / 60)).padStart(2, "0");
+      const mm = String(m % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+
+    function pickRandomWeather() {
+      state.weather = weatherPool[Math.floor(Math.random() * weatherPool.length)];
+    }
+
+    function renderHud() {
+      const locObj = locations[state.currentLoc] || locations["ВОРОТА И ВЪЕЗДНОЙ ДВОР ПОМЕСТЬЯ (ПОМЕСТЬЕ КВЭЛИС)"];
+      const phase = getPhaseInfo(state.minutes);
+      const clock = formatClock(state.minutes);
+      const weatherText = locObj.indoor ? "Помещение (изолировано)" : state.weather.label;
+
+      document.getElementById("vnLocBadge").textContent = state.currentLoc;
+      document.getElementById("vnZoneLabel").textContent = locObj.zone;
+      document.getElementById("vnDtBadge").innerHTML = `14 июля · ${clock}<br />${phase.name} · ${weatherText}`;
+
+      const bg = document.getElementById("vnSceneBg");
+      bg.className = `vn-scene-bg ${phase.cls}`;
+
+      const layer = document.getElementById("vnWeatherLayer");
+      layer.className = (!locObj.indoor && state.weather.cls) ? `vn-weather-fx ${state.weather.cls}` : "vn-weather-fx";
+
+      document.getElementById("vnPostCounter").textContent = `Постов: ${state.postCount} / 30`;
+      document.getElementById("panelPostBadge").textContent = `Постов: ${state.postCount} / 30`;
+      renderRoutes(locObj);
+    }
+
+    function renderRoutes(locObj) {
+      const container = document.getElementById("vnRoutesContainer");
+      container.innerHTML = "";
+
+      if (state.previousLoc && state.previousLoc !== state.currentLoc) {
+        const prevNeighbor = locObj.neighbors.find((n) => n.id === state.previousLoc);
+        const backMins = prevNeighbor ? prevNeighbor.mins : 6;
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.className = "vn-route-btn is-back";
+        backBtn.innerHTML = `<span>↩ Назад: ${state.previousLoc}</span><span class="vn-route-mins">${backMins} мин</span>`;
+        backBtn.addEventListener("click", () => moveTo(state.previousLoc, backMins, true));
+        container.appendChild(backBtn);
+      }
+
+      locObj.neighbors.forEach((nb) => {
+        if (nb.id === state.previousLoc) return;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "vn-route-btn";
+        btn.innerHTML = `<span>→ ${nb.id}</span><span class="vn-route-mins">${nb.mins} мин</span>`;
+        btn.addEventListener("click", () => {
+          if (nb.id === "???") return;
+          moveTo(nb.id, nb.mins, false);
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    function appendLog(who, text, isUser = false) {
+      const log = document.getElementById("vnChatLog");
+      const div = document.createElement("div");
+      div.className = isUser ? "vn-msg user" : "vn-msg";
+      const safe = String(text).replace(/</g, "&lt;");
+      div.innerHTML = `<div class="vn-msg-who">${who}</div>${safe}`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function moveTo(targetLoc, mins, isReturningBack) {
+      if (!locations[targetLoc]) return;
+      const oldLoc = state.currentLoc;
+      state.previousLoc = oldLoc;
+      state.currentLoc = targetLoc;
+      state.minutes += Number(mins) || 5;
+      pickRandomWeather();
+      appendLog(
+        isReturningBack ? `Возврат (${mins} мин)` : `Переход (${mins} мин)`,
+        `Локация обновлена: ${targetLoc}. Погода пересчитана случайно.`
+      );
+      closeAllPanels();
+      renderHud();
+    }
+
+    const panels = {
+      map: document.getElementById("panel-map"),
+      inv: document.getElementById("panel-inv"),
+      mem: document.getElementById("panel-mem")
+    };
+    const panelBtns = document.querySelectorAll("[data-panel]");
+
+    function closeAllPanels() {
+      Object.values(panels).forEach((p) => p.classList.remove("open"));
+      panelBtns.forEach((b) => b.classList.remove("active"));
+    }
+
+    panelBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.panel;
+        const alreadyOpen = panels[key]?.classList.contains("open") && btn.classList.contains("active");
+        closeAllPanels();
+        if (!alreadyOpen && panels[key]) {
+          panels[key].classList.add("open");
+          btn.classList.add("active");
+        }
+      });
+    });
+
+    document.getElementById("vnWeatherRandom").addEventListener("click", () => {
+      pickRandomWeather();
+      renderHud();
+    });
+
+    document.getElementById("vnForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("vnInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      state.postCount += 1;
+      appendLog("Квэлис Вандер", text, true);
+
+      if (text.toLowerCase() === "сводка сейчас" || state.postCount % 30 === 0) {
+        appendLog(
+          "Архивариус",
+          `Сводка готова (постов: ${state.postCount}). Место: ${state.currentLoc}. Фаза: ${getPhaseInfo(state.minutes).name}.`
+        );
+      }
+
+      input.value = "";
+      renderHud();
+    });
+
+    document.getElementById("vnReplyBtn").addEventListener("click", () => {
+      state.postCount += 1;
+      appendLog("Собеседник", swipes[state.swipeIdx % swipes.length], false);
+      renderHud();
+    });
+
+    document.getElementById("vnSwipeBtn").addEventListener("click", () => {
+      const log = document.getElementById("vnChatLog");
+      const last = log.lastElementChild;
+      if (!last || last.classList.contains("user")) return;
+      state.swipeIdx += 1;
+      last.innerHTML = `<div class="vn-msg-who">Собеседник</div>${swipes[state.swipeIdx % swipes.length]}`;
+    });
+
+    document.getElementById("vnUndoBtn").addEventListener("click", () => {
+      const log = document.getElementById("vnChatLog");
+      const last = log.lastElementChild;
+      if (!last) return;
+      last.remove();
+      state.postCount = Math.max(0, state.postCount - 1);
+      renderHud();
+    });
+
+    renderHud();
+  </script>
+</body>
+</html>
