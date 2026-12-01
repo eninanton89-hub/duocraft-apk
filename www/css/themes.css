@@ -1,0 +1,489 @@
+/* ==========================================================================
+   DuoWatch — Themes, 5 Iridescent Palettes, Cat Accents & Custom Background
+   ========================================================================== */
+
+:root {
+  /* Custom Background Dynamic Variables */
+  --dw-bg-dim: 0.45;
+  --dw-bg-blur: 0px;
+  --dw-blur-surface: 16px;
+
+  /* Typography & Radii */
+  --dw-font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --dw-radius-sm: 10px;
+  --dw-radius-md: 14px;
+  --dw-radius-lg: 20px;
+  --dw-radius-pill: 999px;
+
+  /* Motion Timing (Telegram-like Spring) */
+  --dw-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dw-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Default Fallback Theme Tokens (Minimal Dark) */
+  --dw-bg: #09090d;
+  --dw-bg-elevated: #111118;
+  --dw-surface-glass: rgba(18, 18, 26, 0.78);
+  --dw-surface-solid: #12121a;
+  --dw-surface-hover: rgba(255, 255, 255, 0.06);
+  --dw-input-bg: rgba(255, 255, 255, 0.05);
+  --dw-input-bg-solid: #1a1a25;
+
+  --dw-border: rgba(255, 255, 255, 0.08);
+  --dw-border-strong: rgba(255, 255, 255, 0.16);
+
+  --dw-text: #f4f4f8;
+  --dw-text-secondary: #9a9cb0;
+  --dw-text-muted: #676a7e;
+
+  --dw-accent: #6366f1;
+  --dw-accent-soft: rgba(99, 102, 241, 0.16);
+  --dw-accent-contrast: #ffffff;
+
+  --dw-bubble-self: #585bf0;
+  --dw-bubble-self-text: #ffffff;
+  --dw-bubble-partner: rgba(255, 255, 255, 0.07);
+  --dw-bubble-partner-solid: #1c1c28;
+  --dw-bubble-partner-text: #f4f4f8;
+
+  --dw-success: #22c55e;
+  --dw-warning: #f59e0b;
+  --dw-danger: #ef4444;
+
+  --dw-shadow-card: 0 12px 36px rgba(0, 0, 0, 0.42);
+  --dw-shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.65);
+
+  /* Iridescent Gradient Defaults (off = solid accent) */
+  --dw-iri-gradient: linear-gradient(120deg, var(--dw-accent), var(--dw-accent));
+  --dw-iri-active: 0;
+}
+
+/* ==========================================================================
+   1. MINIMAL DARK (Deep OLED #09090d)
+   ========================================================================== */
+[data-theme="minimal-dark"] {
+  --dw-bg: #09090d;
+  --dw-bg-elevated: #111118;
+  --dw-surface-glass: rgba(16, 16, 23, 0.78);
+  --dw-surface-solid: #111118;
+  --dw-surface-hover: rgba(255, 255, 255, 0.06);
+  --dw-input-bg: rgba(255, 255, 255, 0.05);
+  --dw-input-bg-solid: #181822;
+
+  --dw-border: rgba(255, 255, 255, 0.08);
+  --dw-border-strong: rgba(255, 255, 255, 0.16);
+
+  --dw-text: #f5f5fa;
+  --dw-text-secondary: #989ab0;
+  --dw-text-muted: #65687d;
+
+  --dw-accent: #6366f1;
+  --dw-accent-soft: rgba(99, 102, 241, 0.16);
+  --dw-accent-contrast: #ffffff;
+
+  --dw-bubble-self: #5658ec;
+  --dw-bubble-self-text: #ffffff;
+  --dw-bubble-partner: rgba(255, 255, 255, 0.075);
+  --dw-bubble-partner-solid: #1b1b26;
+  --dw-bubble-partner-text: #f5f5fa;
+
+  --dw-shadow-card: 0 12px 36px rgba(0, 0, 0, 0.46);
+  --dw-shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.7);
+}
+
+/* ==========================================================================
+   2. MINIMAL LIGHT (Clean #f6f7fb)
+   ========================================================================== */
+[data-theme="minimal-light"] {
+  --dw-bg: #f6f7fb;
+  --dw-bg-elevated: #ffffff;
+  --dw-surface-glass: rgba(255, 255, 255, 0.84);
+  --dw-surface-solid: #ffffff;
+  --dw-surface-hover: rgba(15, 23, 42, 0.05);
+  --dw-input-bg: rgba(15, 23, 42, 0.045);
+  --dw-input-bg-solid: #eef0f6;
+
+  --dw-border: rgba(15, 23, 42, 0.085);
+  --dw-border-strong: rgba(15, 23, 42, 0.16);
+
+  --dw-text: #0f172a;
+  --dw-text-secondary: #475569;
+  --dw-text-muted: #8492a6;
+
+  --dw-accent: #4f46e5;
+  --dw-accent-soft: rgba(79, 70, 229, 0.12);
+  --dw-accent-contrast: #ffffff;
+
+  --dw-bubble-self: #4f46e5;
+  --dw-bubble-self-text: #ffffff;
+  --dw-bubble-partner: rgba(15, 23, 42, 0.06);
+  --dw-bubble-partner-solid: #eef0f6;
+  --dw-bubble-partner-text: #0f172a;
+
+  --dw-shadow-card: 0 8px 28px rgba(15, 23, 42, 0.06);
+  --dw-shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.16);
+}
+
+/* ==========================================================================
+   3. CAT VELVET DARK (Graphite + Soft Rose-Violet + Sleek Cat Ears)
+   ========================================================================== */
+[data-theme="cat-dark"] {
+  --dw-bg: #0c0a11;
+  --dw-bg-elevated: #15111e;
+  --dw-surface-glass: rgba(23, 18, 33, 0.80);
+  --dw-surface-solid: #161120;
+  --dw-surface-hover: rgba(236, 152, 206, 0.08);
+  --dw-input-bg: rgba(236, 152, 206, 0.06);
+  --dw-input-bg-solid: #1f192d;
+
+  --dw-border: rgba(236, 152, 206, 0.14);
+  --dw-border-strong: rgba(236, 152, 206, 0.28);
+
+  --dw-text: #faf4f9;
+  --dw-text-secondary: #b9a6c4;
+  --dw-text-muted: #7f6d8b;
+
+  --dw-accent: #e06db5;
+  --dw-accent-soft: rgba(224, 109, 181, 0.18);
+  --dw-accent-contrast: #ffffff;
+
+  --dw-bubble-self: #b94e98;
+  --dw-bubble-self-text: #ffffff;
+  --dw-bubble-partner: rgba(236, 152, 206, 0.09);
+  --dw-bubble-partner-solid: #211a2f;
+  --dw-bubble-partner-text: #faf4f9;
+
+  --dw-shadow-card: 0 12px 38px rgba(6, 3, 12, 0.55);
+  --dw-shadow-modal: 0 24px 72px rgba(6, 3, 12, 0.78);
+}
+
+/* ==========================================================================
+   4. CAT SAKURA LIGHT (Delicate Sakura Porcelain + Sleek Cat Ears)
+   ========================================================================== */
+[data-theme="cat-light"] {
+  --dw-bg: #fcf5f9;
+  --dw-bg-elevated: #ffffff;
+  --dw-surface-glass: rgba(255, 255, 255, 0.86);
+  --dw-surface-solid: #ffffff;
+  --dw-surface-hover: rgba(219, 39, 119, 0.06);
+  --dw-input-bg: rgba(219, 39, 119, 0.05);
+  --dw-input-bg-solid: #f8eaf2;
+
+  --dw-border: rgba(219, 39, 119, 0.13);
+  --dw-border-strong: rgba(219, 39, 119, 0.25);
+
+  --dw-text: #271525;
+  --dw-text-secondary: #6e4e68;
+  --dw-text-muted: #9e7e98;
+
+  --dw-accent: #d9468f;
+  --dw-accent-soft: rgba(217, 70, 143, 0.13);
+  --dw-accent-contrast: #ffffff;
+
+  --dw-bubble-self: #d9468f;
+  --dw-bubble-self-text: #ffffff;
+  --dw-bubble-partner: rgba(219, 39, 119, 0.075);
+  --dw-bubble-partner-solid: #f6e7f0;
+  --dw-bubble-partner-text: #271525;
+
+  --dw-shadow-card: 0 10px 30px rgba(157, 23, 77, 0.07);
+  --dw-shadow-modal: 0 24px 64px rgba(157, 23, 77, 0.16);
+}
+
+/* ==========================================================================
+   SLEEK CAT-EAR SILHOUETTES (Only in Cat Velvet Dark & Cat Sakura Light)
+   Minimalist geometric accents on key cards without childish clutter
+   ========================================================================== */
+[data-theme="cat-dark"] .dw-cat-ears,
+[data-theme="cat-light"] .dw-cat-ears {
+  position: relative;
+}
+
+[data-theme="cat-dark"] .dw-modal__card.dw-cat-ears::before,
+[data-theme="cat-dark"] .dw-modal__card.dw-cat-ears::after,
+[data-theme="cat-light"] .dw-modal__card.dw-cat-ears::before,
+[data-theme="cat-light"] .dw-modal__card.dw-cat-ears::after,
+[data-theme="cat-dark"] .dw-sidebar-col.dw-cat-ears::before,
+[data-theme="cat-dark"] .dw-sidebar-col.dw-cat-ears::after,
+[data-theme="cat-light"] .dw-sidebar-col.dw-cat-ears::before,
+[data-theme="cat-light"] .dw-sidebar-col.dw-cat-ears::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 22px;
+  height: 11px;
+  background: var(--dw-surface-solid);
+  border-top: 1.5px solid var(--dw-border-strong);
+  border-left: 1.5px solid var(--dw-border-strong);
+  border-right: 1.5px solid var(--dw-border-strong);
+  clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.92;
+}
+
+[data-theme="cat-dark"] .dw-modal__card.dw-cat-ears::before,
+[data-theme="cat-light"] .dw-modal__card.dw-cat-ears::before,
+[data-theme="cat-dark"] .dw-sidebar-col.dw-cat-ears::before,
+[data-theme="cat-light"] .dw-sidebar-col.dw-cat-ears::before {
+  left: 22px;
+  transform: rotate(-10deg) translateZ(0);
+}
+
+[data-theme="cat-dark"] .dw-modal__card.dw-cat-ears::after,
+[data-theme="cat-light"] .dw-modal__card.dw-cat-ears::after,
+[data-theme="cat-dark"] .dw-sidebar-col.dw-cat-ears::after,
+[data-theme="cat-light"] .dw-sidebar-col.dw-cat-ears::after {
+  right: 22px;
+  transform: rotate(10deg) translateZ(0);
+}
+
+[data-theme="cat-dark"] .dw-brand.dw-cat-accent .dw-brand__logo::before,
+[data-theme="cat-dark"] .dw-brand.dw-cat-accent .dw-brand__logo::after,
+[data-theme="cat-light"] .dw-brand.dw-cat-accent .dw-brand__logo::before,
+[data-theme="cat-light"] .dw-brand.dw-cat-accent .dw-brand__logo::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  width: 8px;
+  height: 6px;
+  background: var(--dw-accent);
+  clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+  pointer-events: none;
+}
+
+[data-theme="cat-dark"] .dw-brand.dw-cat-accent .dw-brand__logo::before,
+[data-theme="cat-light"] .dw-brand.dw-cat-accent .dw-brand__logo::before {
+  left: 3px;
+  transform: rotate(-14deg);
+}
+
+[data-theme="cat-dark"] .dw-brand.dw-cat-accent .dw-brand__logo::after,
+[data-theme="cat-light"] .dw-brand.dw-cat-accent .dw-brand__logo::after {
+  right: 3px;
+  transform: rotate(14deg);
+}
+
+/* ==========================================================================
+   5 IRIDESCENT PALETTES (ПЕРЕЛИВЫ) — GPU Transform-Shifted 120 FPS Shimmer
+   ========================================================================== */
+[data-iridescent="rainbow"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #ff3b6b, #ff9f1c, #facc15, #22d3ee, #3b82f6, #a855f7, #ff3b6b, #ff9f1c);
+}
+
+[data-iridescent="cyber"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #00f5d4, #00bbf9, #8b5cf6, #f43f5e, #00f5d4, #00bbf9);
+}
+
+[data-iridescent="aurora"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #06b6d4, #34d399, #818cf8, #c084fc, #06b6d4, #34d399);
+}
+
+[data-iridescent="sunset"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #ff5e62, #ff9966, #ec4899, #8b5cf6, #ff5e62, #ff9966);
+}
+
+[data-iridescent="acid"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #a3e635, #22d3ee, #facc15, #4ade80, #a3e635, #22d3ee);
+}
+
+@keyframes dw-iri-glide {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+/* Iridescent Fill on Active Buttons, Tabs, Switches, Brand */
+html:not([data-iridescent="none"]) .dw-iri-bg {
+  position: relative;
+  overflow: hidden;
+  background: transparent !important;
+  color: #ffffff !important;
+  isolation: isolate;
+}
+
+html:not([data-iridescent="none"]) .dw-iri-bg::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 100%;
+  background: var(--dw-iri-gradient);
+  z-index: -1;
+  will-change: transform;
+  animation: dw-iri-glide 5.5s linear infinite;
+  pointer-events: none;
+}
+
+/* Iridescent Border Accent on Room Pill & Active Highlights */
+html:not([data-iridescent="none"]) .dw-iri-border {
+  position: relative;
+  border-color: transparent !important;
+  background-clip: padding-box;
+}
+
+html:not([data-iridescent="none"]) .dw-iri-border::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--dw-iri-gradient);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+/* Iridescent Text (Countdown number, etc.) */
+html:not([data-iridescent="none"]) .dw-iri-text {
+  background: var(--dw-iri-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Keep brand cat ears visible even with overflow hidden on logo */
+html:not([data-iridescent="none"]) .dw-brand__logo {
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   CUSTOM BACKGROUND LAYER (IndexedDB Photo + Real-Time Dim & Blur)
+   ========================================================================== */
+.dw-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: var(--dw-bg);
+  transition: background-color 0.25s var(--dw-ease-out);
+}
+
+.dw-bg-image {
+  position: absolute;
+  inset: -24px;
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  filter: blur(var(--dw-bg-blur));
+  transform: translate3d(0, 0, 0) scale(1.04);
+  transition: opacity 0.3s var(--dw-ease-out);
+}
+
+body.dw-has-custom-bg .dw-bg-image {
+  opacity: 1;
+}
+
+.dw-bg-dim {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(5, 5, 10, var(--dw-bg-dim));
+  opacity: 0;
+  transition: opacity 0.25s var(--dw-ease-out);
+}
+
+body.dw-has-custom-bg .dw-bg-dim {
+  opacity: 1;
+}
+
+/* Enhance text contrast when custom background is active */
+body.dw-has-custom-bg[data-theme="minimal-light"],
+body.dw-has-custom-bg[data-theme="cat-light"] {
+  --dw-surface-glass: rgba(255, 255, 255, 0.88);
+}
+
+body.dw-has-custom-bg[data-theme="minimal-dark"],
+body.dw-has-custom-bg[data-theme="cat-dark"] {
+  --dw-surface-glass: rgba(14, 14, 22, 0.82);
+}
+
+/* ==========================================================================
+   120 FPS TURBO MODE (Zero Backdrop Blur & Solid Opaque Surfaces)
+   ========================================================================== */
+body.dw-turbo .dw-surface,
+body.dw-turbo .dw-modal__card,
+body.dw-turbo .dw-header,
+body.dw-turbo .dw-sidebar-col,
+body.dw-turbo .dw-controls-bar,
+body.dw-turbo .dw-url-bar,
+body.dw-turbo .dw-toast,
+body.dw-turbo .dw-drift-pill,
+body.dw-turbo .dw-landscape-chat-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: var(--dw-surface-solid) !important;
+  box-shadow: none !important;
+}
+
+body.dw-turbo .dw-chat-bubble--partner {
+  background-color: var(--dw-bubble-partner-solid) !important;
+}
+
+body.dw-turbo .dw-input,
+body.dw-turbo .dw-chat-input,
+body.dw-turbo .dw-url-bar__input-wrap {
+  background-color: var(--dw-input-bg-solid) !important;
+}
+
+/* ==========================================================================
+   SWATCHES IN SETTINGS MODAL
+   ========================================================================== */
+.dw-swatch--minimal-dark {
+  background: linear-gradient(135deg, #09090d 55%, #6366f1 100%);
+}
+
+.dw-swatch--minimal-light {
+  background: linear-gradient(135deg, #f6f7fb 55%, #4f46e5 100%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.dw-swatch--cat-dark {
+  background: linear-gradient(135deg, #161120 50%, #e06db5 100%);
+}
+
+.dw-swatch--cat-light {
+  background: linear-gradient(135deg, #fcf5f9 50%, #d9468f 100%);
+  border: 1px solid rgba(219, 39, 119, 0.2);
+}
+
+.dw-iri-dot--none {
+  background: var(--dw-accent);
+}
+
+.dw-iri-dot--rainbow {
+  background: linear-gradient(135deg, #ff3b6b, #facc15, #22d3ee, #a855f7);
+}
+
+.dw-iri-dot--cyber {
+  background: linear-gradient(135deg, #00f5d4, #00bbf9, #8b5cf6, #f43f5e);
+}
+
+.dw-iri-dot--aurora {
+  background: linear-gradient(135deg, #06b6d4, #34d399, #818cf8, #c084fc);
+}
+
+.dw-iri-dot--sunset {
+  background: linear-gradient(135deg, #ff5e62, #ff9966, #ec4899, #8b5cf6);
+}
+
+.dw-iri-dot--acid {
+  background: linear-gradient(135deg, #a3e635, #22d3ee, #facc15, #4ade80);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-iridescent="none"]) .dw-iri-bg::before {
+    animation: none;
+  }
+}
