@@ -1,10 +1,15 @@
-/* =========================================================================
-   DUOCRAFT 2.0 — КОНФИГУРАЦИЯ, FIREBASE, WORKFLOW YAML И СОСТОЯНИЕ
-   ========================================================================= */
-(function () {
-  const DC = (window.DC = window.DC || {});
+/* ==========================================================================
+   DuoWatch — Firebase Firestore Setup, Shared State, Profiles & IndexedDB
+   ========================================================================== */
 
-  // 1. Точный конфиг Firebase Firestore (коллекция `duocraft_rooms`)
+(function () {
+  'use strict';
+
+  const DW = (window.DW = window.DW || {});
+
+  // ------------------------------------------------------------------------
+  // 1. Firebase Configuration (Отдельная коллекция duowatch_rooms)
+  // ------------------------------------------------------------------------
   const firebaseConfig = {
     apiKey: "AIzaSyB4rUBDRQ8VcjPapAzcAo-W1IKoCqgcwWA",
     authDomain: "mur-calendar.firebaseapp.com",
@@ -14,447 +19,416 @@
     appId: "1:1015823190163:web:2ce025f850310e5ee16566"
   };
 
-  DC.db = null;
-  DC.isCloudConnected = false;
+  DW.ROOMS_COLLECTION = 'duowatch_rooms';
+  DW.DEFAULT_ROOM_CODE = 'LOVE26';
+
+  let firebaseApp = null;
+  let db = null;
 
   try {
-    if (typeof firebase !== "undefined") {
-      if (!firebase.apps.length) {
-        firebase.initializeApp(firebaseConfig);
-      }
-      DC.db = firebase.firestore();
-      DC.isCloudConnected = true;
+    if (typeof firebase === 'undefined') {
+      throw new Error('Firebase SDK не загрузился. Проверьте подключение к сети.');
+    }
+    firebaseApp = firebase.apps && firebase.apps.length
+      ? firebase.apps[0]
+      : firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    try {
+      db.settings({ ignoreUndefinedProperties: true });
+    } catch (_) {
+      // Игнорируем повторный вызов settings
     }
   } catch (err) {
-    console.error("Firebase init error:", err);
-    DC.db = null;
-    DC.isCloudConnected = false;
+    if (typeof DW.reportError === 'function') {
+      DW.reportError('Ошибка инициализации Firebase: ' + (err.message || err));
+    }
   }
 
-  // 2. Обновлённый Workflow YAML для GitHub Actions
-  // Включает @capacitor/filesystem и @capacitor/share для сохранения .html/.apk на Android
-  DC.BUILD_APK_YAML = `name: Build DuoCraft APK
+  DW.firebaseApp = firebaseApp;
+  DW.db = db;
 
-on:
-  push:
-    paths:
-      - 'app-config.json'
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build-android:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Read App Config
-        id: cfg
-        run: |
-          APP_NAME=$(node -e "const c=require('./app-config.json'); console.log(c.appName || 'DuoCraft App')")
-          APP_ID=$(node -e "const c=require('./app-config.json'); console.log(c.appId || 'com.duocraft.app')")
-          echo "app_name=$APP_NAME" >> $GITHUB_OUTPUT
-          echo "app_id=$APP_ID" >> $GITHUB_OUTPUT
-
-      - name: Install Capacitor & Build APK
-        run: |
-          rm -rf android package.json package-lock.json capacitor.config.*
-          npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem @capacitor/share
-          npx cap init "\${{ steps.cfg.outputs.app_name }}" "\${{ steps.cfg.outputs.app_id }}" --web-dir www
-          npx cap add android
-          npx cap sync android
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../duocraft-app.apk
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: duocraft-apk
-          path: duocraft-app.apk
-          retention-days: 7
-
-      - name: Publish Latest APK Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-apk
-          name: DuoCraft Latest APK
-          body: "Автоматически собранный APK из студии DuoCraft 2.0"
-          files: duocraft-app.apk
-          overwrite_files: true
-`;
-
-  // 3. Константы ролей, реакций и вариаций «Переливов»
-  DC.CLIENT_ID = "cli_" + Math.random().toString(36).slice(2, 10);
-
-  DC.ROLE_META = {
-    anton: { name: "Антон", emoji: "⚡" },
-    kristina: { name: "Кристина", emoji: "🐾" }
+  DW.getRoomRef = function (roomCode) {
+    if (!DW.db) return null;
+    const code = DW.utils.normalizeRoomCode(roomCode || DW.state.roomCode);
+    return DW.db.collection(DW.ROOMS_COLLECTION).doc(code);
   };
 
-  DC.REACT_EMOJIS = {
-    heart: "❤️",
-    fire: "🔥",
-    purr: "🐾",
-    love: "😍",
-    sparkle: "✨"
+  DW.serverTimestamp = function () {
+    if (typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue) {
+      return firebase.firestore.FieldValue.serverTimestamp();
+    }
+    return Date.now();
   };
 
-  DC.RAINBOW_STYLES = {
-    classic: "Классическая радуга",
-    cyber: "Кибер-неон",
-    aurora: "Северное сияние",
-    sunset: "Закат",
-    acid: "Кислотный"
+  // ------------------------------------------------------------------------
+  // 2. Профили участников (Антон ⚡ и Кристина 🐾)
+  // ------------------------------------------------------------------------
+  DW.PROFILES = {
+    anton: {
+      id: 'anton',
+      name: 'Антон',
+      emoji: '⚡',
+      label: 'Антон ⚡',
+      partnerId: 'kristina',
+      partnerName: 'Кристина',
+      partnerEmoji: '🐾',
+      defaultTheme: 'minimal-dark'
+    },
+    kristina: {
+      id: 'kristina',
+      name: 'Кристина',
+      emoji: '🐾',
+      label: 'Кристина 🐾',
+      partnerId: 'anton',
+      partnerName: 'Антон',
+      partnerEmoji: '⚡',
+      defaultTheme: 'cat-dark'
+    }
   };
 
-  // 4. Глобальное состояние приложения
-  DC.state = {
-    roomCode: "LOVE26",
-    role: "anton",
-    mainMode: "studio",
-    mobileTab: "files",
+  DW.getProfile = function (id) {
+    return DW.PROFILES[id || DW.state.profileId] || DW.PROFILES.anton;
+  };
 
-    themePreset: "minimal",
-    accentColor: "#7c5cff",
-    rainbowMode: false,
-    rainbowStyle: "classic",
+  // ------------------------------------------------------------------------
+  // 3. Единое состояние приложения
+  // ------------------------------------------------------------------------
+  DW.state = {
+    clientId: 'cli_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36),
+    profileId: null,
+    roomCode: DW.DEFAULT_ROOM_CODE,
+    joined: false,
+    activeTab: 'chat',
+    unreadChat: 0,
 
-    projects: [],
-    activeProjectId: null,
-    activeFilePath: null,
-    selectedFolder: "",
-    collapsedFolders: new Set(),
-    searchQuery: "",
-    lastLocalWriteAt: 0,
+    // Состояние плеера
+    playerType: 'empty', // empty | vk | hls | native | iframe | external
+    videoUrl: '',
+    videoTitle: '',
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    playbackRate: 1.0,
+    isLocalBuffering: false,
+    remoteBufferingBy: null,
+    partnerOnline: false,
 
-    myPublished: null,
-    partnerPublished: null,
-    lastSeenPartnerUpdatedAt: 0,
-    reviewsData: {
-      list: [],
-      reactions: {
-        anton: { heart: 0, fire: 0, purr: 0, love: 0, sparkle: 0 },
-        kristina: { heart: 0, fire: 0, purr: 0, love: 0, sparkle: 0 }
+    // Очередь серий
+    playlist: [],
+
+    // Индивидуальные настройки текущего профиля
+    settings: {
+      theme: 'minimal-dark',
+      iridescent: 'none',
+      turbo: false,
+      bgDim: 45,
+      bgBlur: 0
+    },
+    hasCustomBg: false,
+    bgObjectUrl: null
+  };
+
+  // ------------------------------------------------------------------------
+  // 4. LocalStorage: Сессия и индивидуальные настройки профиля
+  // ------------------------------------------------------------------------
+  const SESSION_KEY = 'duowatch_session_v1';
+  const PREFS_PREFIX = 'duowatch_prefs_v1_';
+
+  DW.storage = {
+    loadSession: function () {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && DW.PROFILES[parsed.profileId]) {
+          return {
+            profileId: parsed.profileId,
+            roomCode: DW.utils.normalizeRoomCode(parsed.roomCode || DW.DEFAULT_ROOM_CODE)
+          };
+        }
+      } catch (_) {}
+      return null;
+    },
+
+    saveSession: function (profileId, roomCode) {
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          profileId: profileId,
+          roomCode: DW.utils.normalizeRoomCode(roomCode)
+        }));
+      } catch (_) {}
+    },
+
+    loadProfileSettings: function (profileId) {
+      const profile = DW.PROFILES[profileId] || DW.PROFILES.anton;
+      const defaults = {
+        theme: profile.defaultTheme,
+        iridescent: 'none',
+        turbo: false,
+        bgDim: 45,
+        bgBlur: 0
+      };
+      try {
+        const raw = localStorage.getItem(PREFS_PREFIX + profile.id);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        return Object.assign({}, defaults, parsed);
+      } catch (_) {
+        return defaults;
       }
     },
-    selectedRating: 5,
 
-    fullscreenSource: "studio",
-    lastApkBuild: null
+    saveProfileSettings: function (profileId, settings) {
+      if (!profileId) return;
+      try {
+        localStorage.setItem(PREFS_PREFIX + profileId, JSON.stringify(settings));
+      } catch (_) {}
+    }
   };
 
-  DC.unsubs = {
-    ws: null,
-    myPub: null,
-    partnerPub: null,
-    reviews: null
-  };
+  // ------------------------------------------------------------------------
+  // 5. IndexedDB для хранения кастомных фонов (без лимита localStorage)
+  // ------------------------------------------------------------------------
+  const IDB_NAME = 'duowatch_assets_db';
+  const IDB_VERSION = 1;
+  const IDB_STORE = 'backgrounds';
 
-  DC.timers = {
-    saveCloud: null,
-    preview: null,
-    toast: null,
-    apkPoll: null,
-    apkElapsed: null
-  };
-
-  DC.flags = {
-    isSettingTextarea: false
-  };
-
-  // 5. Классификация всех типов файлов
-  const TEXT_EXTS = new Set([
-    "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "jsx", "tsx",
-    "json", "txt", "md", "xml", "svg", "yml", "yaml", "env", "csv", "ini", "sql"
-  ]);
-  const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"]);
-  const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"]);
-  const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
-  const FONT_EXTS = new Set(["ttf", "otf", "woff", "woff2", "eot"]);
-
-  const MIME_MAP = {
-    html: "text/html",
-    htm: "text/html",
-    css: "text/css",
-    js: "application/javascript",
-    mjs: "application/javascript",
-    json: "application/json",
-    txt: "text/plain",
-    md: "text/markdown",
-    xml: "application/xml",
-    svg: "image/svg+xml",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    gif: "image/gif",
-    webp: "image/webp",
-    ico: "image/x-icon",
-    avif: "image/avif",
-    mp3: "audio/mpeg",
-    wav: "audio/wav",
-    ogg: "audio/ogg",
-    m4a: "audio/mp4",
-    aac: "audio/aac",
-    flac: "audio/flac",
-    opus: "audio/opus",
-    mp4: "video/mp4",
-    webm: "video/webm",
-    mov: "video/quicktime",
-    ogv: "video/ogg",
-    ttf: "font/ttf",
-    otf: "font/otf",
-    woff: "font/woff",
-    woff2: "font/woff2",
-    pdf: "application/pdf",
-    zip: "application/zip",
-    apk: "application/vnd.android.package-archive"
-  };
-
-  DC.getPartnerRole = function () {
-    return DC.state.role === "anton" ? "kristina" : "anton";
-  };
-
-  DC.normalizePath = function (p) {
-    return String(p || "")
-      .trim()
-      .replace(/\\/g, "/")
-      .replace(/\/{2,}/g, "/")
-      .replace(/^(\.\/|\/)+/, "")
-      .replace(/\/+$/, "");
-  };
-
-  DC.getExtension = function (path) {
-    const clean = DC.normalizePath(path).toLowerCase();
-    const base = clean.split("/").pop() || "";
-    const idx = base.lastIndexOf(".");
-    return idx > 0 ? base.slice(idx + 1) : "";
-  };
-
-  DC.getMimeFromPath = function (path, fallbackMime) {
-    const ext = DC.getExtension(path);
-    return MIME_MAP[ext] || fallbackMime || "application/octet-stream";
-  };
-
-  DC.detectFileKind = function (filename, mime) {
-    const ext = DC.getExtension(filename);
-    const m = String(mime || "").toLowerCase();
-
-    if (ext === "svg") return "file";
-    if (IMAGE_EXTS.has(ext) || m.startsWith("image/")) return "image";
-    if (AUDIO_EXTS.has(ext) || m.startsWith("audio/")) return "audio";
-    if (VIDEO_EXTS.has(ext) || m.startsWith("video/")) return "video";
-    if (FONT_EXTS.has(ext) || m.startsWith("font/") || m.includes("font")) return "font";
-    if (TEXT_EXTS.has(ext) || m.startsWith("text/") || m.includes("json") || m.includes("javascript")) return "file";
-    return "binary";
-  };
-
-  DC.defaultFolderForKind = function (kind) {
-    if (kind === "image") return "img";
-    if (kind === "audio") return "audio";
-    if (kind === "video") return "video";
-    if (kind === "font") return "fonts";
-    if (kind === "binary") return "assets";
-    return "";
-  };
-
-  DC.getFileIcon = function (item, isCollapsed) {
-    if (!item) return "📄";
-    if (item.kind === "folder") return isCollapsed ? "📁" : "📂";
-    if (item.kind === "image") return "🖼️";
-    if (item.kind === "audio") return "🎵";
-    if (item.kind === "video") return "🎬";
-    if (item.kind === "font") return "🔤";
-    if (item.kind === "binary") return "📦";
-
-    const ext = DC.getExtension(item.path);
-    if (ext === "html" || ext === "htm") return "🌐";
-    if (ext === "css" || ext === "scss") return "🎨";
-    if (ext === "js" || ext === "mjs" || ext === "ts") return "⚡";
-    if (ext === "json") return "🧾";
-    if (ext === "svg") return "✨";
-    if (ext === "md" || ext === "txt") return "📝";
-    return "📄";
-  };
-
-  DC.escapeHtml = function (str) {
-    return String(str || "").replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    }[c]));
-  };
-
-  DC.escapeRegExp = function (str) {
-    return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  };
-
-  DC.formatBytes = function (bytes) {
-    const n = Number(bytes) || 0;
-    if (n < 1024) return `${n} Б`;
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
-    return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
-  };
-
-  // 6. Универсальное сохранение файлов (ПК / Мобильный браузер / Нативный APK Android)
-  DC.blobToPureBase64 = function (blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const res = String(reader.result || "");
-        const idx = res.indexOf(",");
-        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+  function openBgDb() {
+    return new Promise(function (resolve, reject) {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB недоступна в этом браузере'));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = function (event) {
+        const database = event.target.result;
+        if (!database.objectStoreNames.contains(IDB_STORE)) {
+          database.createObjectStore(IDB_STORE);
+        }
       };
-      reader.onerror = () => reject(reader.error || new Error("Ошибка чтения Blob"));
-      reader.readAsDataURL(blob);
+      req.onsuccess = function () {
+        resolve(req.result);
+      };
+      req.onerror = function () {
+        reject(req.error || new Error('Ошибка открытия IndexedDB'));
+      };
     });
-  };
+  }
 
-  // Возвращает объект { ok: boolean, mode: 'native' | 'share' | 'web' | 'error', savedPath?: string }
-  DC.saveFileUniversal = async function (blob, filename, mimeType) {
-    const safeName = String(filename || "file.bin").replace(/[\\/:*?"<>|]/g, "_");
-    const mime = mimeType || (blob && blob.type) || DC.getMimeFromPath(safeName);
-    const cap = window.Capacitor;
-    const isNative = Boolean(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
-    const isWebView = isNative || /;\s*wv\)/i.test(navigator.userAgent || "");
+  DW.bgStore = {
+    save: function (profileId, blob) {
+      return openBgDb().then(function (database) {
+        return new Promise(function (resolve, reject) {
+          const tx = database.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(blob, 'bg_' + profileId);
+          tx.oncomplete = function () {
+            database.close();
+            resolve();
+          };
+          tx.onerror = function () {
+            database.close();
+            reject(tx.error || new Error('Не удалось сохранить фон'));
+          };
+        });
+      });
+    },
 
-    // А) Нативный Capacitor APK: сохраняем в Documents/DuoCraft/ + открываем шторку Android Share
-    if (cap && cap.Plugins && cap.Plugins.Filesystem) {
-      const { Filesystem, Share } = cap.Plugins;
-      try {
-        const base64Data = await DC.blobToPureBase64(blob);
-        let savedPath = "";
-        let shareUri = "";
+    load: function (profileId) {
+      return openBgDb().then(function (database) {
+        return new Promise(function (resolve, reject) {
+          const tx = database.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get('bg_' + profileId);
+          req.onsuccess = function () {
+            database.close();
+            resolve(req.result || null);
+          };
+          req.onerror = function () {
+            database.close();
+            reject(req.error || new Error('Не удалось загрузить фон'));
+          };
+        });
+      });
+    },
 
-        if (typeof Filesystem.requestPermissions === "function") {
-          try { await Filesystem.requestPermissions(); } catch (e) {}
-        }
+    remove: function (profileId) {
+      return openBgDb().then(function (database) {
+        return new Promise(function (resolve, reject) {
+          const tx = database.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete('bg_' + profileId);
+          tx.oncomplete = function () {
+            database.close();
+            resolve();
+          };
+          tx.onerror = function () {
+            database.close();
+            reject(tx.error || new Error('Не удалось удалить фон'));
+          };
+        });
+      });
+    },
 
-        // Пишем файл в Documents/DuoCraft/
-        try {
-          const targetPath = `DuoCraft/${safeName}`;
-          const docRes = await Filesystem.writeFile({
-            path: targetPath,
-            data: base64Data,
-            directory: "DOCUMENTS",
-            recursive: true
-          });
-          savedPath = `Documents/${targetPath}`;
-          shareUri = (docRes && docRes.uri) || "";
-        } catch (docErr) {
-          // Фоллбек на уникальное имя, если Scoped Storage не дал перезаписать старый файл
-          try {
-            const dot = safeName.lastIndexOf(".");
-            const stamp = Date.now().toString().slice(-4);
-            const altName = dot > 0
-              ? `${safeName.slice(0, dot)}_${stamp}${safeName.slice(dot)}`
-              : `${safeName}_${stamp}`;
-            const altPath = `DuoCraft/${altName}`;
-            const altRes = await Filesystem.writeFile({
-              path: altPath,
-              data: base64Data,
-              directory: "DOCUMENTS",
-              recursive: true
-            });
-            savedPath = `Documents/${altPath}`;
-            shareUri = (altRes && altRes.uri) || "";
-          } catch (altErr) {
-            console.warn("Documents write skipped, using CACHE:", altErr);
-          }
-        }
+    applyBlobToDOM: function (blob) {
+      const bgImgEl = document.getElementById('dw-bg-image');
+      if (DW.state.bgObjectUrl) {
+        URL.revokeObjectURL(DW.state.bgObjectUrl);
+        DW.state.bgObjectUrl = null;
+      }
 
-        // Кладём копию в CACHE, чтобы FileProvider в Share гарантированно открыл файл на любом Android
-        if (Share && typeof Share.share === "function") {
-          try {
-            const cacheRes = await Filesystem.writeFile({
-              path: safeName,
-              data: base64Data,
-              directory: "CACHE",
-              recursive: true
-            });
-            if (cacheRes && cacheRes.uri) {
-              shareUri = cacheRes.uri;
-            }
-          } catch (cacheErr) {
-            console.warn("Cache write warning:", cacheErr);
-          }
-        }
-
-        if (savedPath && typeof DC.showToast === "function") {
-          DC.showToast(`Сохранено: ${savedPath} ✅`);
-        }
-
-        if (Share && typeof Share.share === "function" && shareUri) {
-          try {
-            await Share.share({
-              title: safeName,
-              url: shareUri,
-              dialogTitle: `Сохранить или открыть ${safeName}`
-            });
-          } catch (shareErr) {
-            // Если пользователь просто закрыл шторку Share — файл всё равно уже лежит в Documents/DuoCraft
-          }
-        }
-
-        return { ok: true, mode: "native", savedPath };
-      } catch (nativeErr) {
-        console.error("Native saveFileUniversal error:", nativeErr);
-        if (typeof DC.showToast === "function") {
-          DC.showToast("Ошибка записи на телефон: " + (nativeErr.message || "нет доступа"));
-        }
-        return { ok: false, mode: "error" };
+      if (blob && bgImgEl) {
+        const url = URL.createObjectURL(blob);
+        DW.state.bgObjectUrl = url;
+        DW.state.hasCustomBg = true;
+        bgImgEl.style.backgroundImage = 'url("' + url + '")';
+        document.body.classList.add('dw-has-custom-bg');
+      } else if (bgImgEl) {
+        DW.state.hasCustomBg = false;
+        bgImgEl.style.backgroundImage = '';
+        document.body.classList.remove('dw-has-custom-bg');
       }
     }
-
-    // Б) Если это Android WebView (старый APK без плагинов Filesystem/Share)
-    if (isWebView) {
-      try {
-        if (navigator.share && navigator.canShare) {
-          const fileObj = new File([blob], safeName, { type: mime });
-          if (navigator.canShare({ files: [fileObj] })) {
-            await navigator.share({ files: [fileObj], title: safeName });
-            return { ok: true, mode: "share" };
-          }
-        }
-      } catch (webShareErr) {
-        if (webShareErr && webShareErr.name === "AbortError") {
-          return { ok: false, mode: "share" };
-        }
-      }
-
-      if (typeof DC.showToast === "function") {
-        DC.showToast("Обнови build-apk.yml и пересобери APK — в старом APK Android блокирует blob-скачивание!");
-      }
-      return { ok: false, mode: "error" };
-    }
-
-    // В) Обычный браузер (ПК или мобильный браузер) — классическое скачивание в Загрузки
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = safeName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    return { ok: true, mode: "web" };
   };
+
+  // ------------------------------------------------------------------------
+  // 6. Общие утилиты и применение тем / кастомизации
+  // ------------------------------------------------------------------------
+  const THEME_COLORS = {
+    'minimal-dark': '#09090d',
+    'minimal-light': '#f6f7fb',
+    'cat-dark': '#0c0a11',
+    'cat-light': '#fcf5f9'
+  };
+
+  DW.utils = {
+    normalizeRoomCode: function (raw) {
+      const cleaned = String(raw || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 20);
+      return cleaned || DW.DEFAULT_ROOM_CODE;
+    },
+
+    generateRoomCode: function () {
+      const prefixes = ['LOVE', 'DUO', 'KINO', 'NYAN', 'VIBE', 'STAR'];
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+      let suffix = '';
+      for (let i = 0; i < 3; i++) {
+        suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return prefix + suffix;
+    },
+
+    formatTime: function (totalSeconds) {
+      const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const mm = h > 0 ? String(m).padStart(2, '0') : String(m).padStart(2, '0');
+      const ss = String(s).padStart(2, '0');
+      return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+    },
+
+    parseTimecodeToSeconds: function (tc) {
+      const parts = String(tc || '').trim().split(':').map(Number);
+      if (parts.some(isNaN)) return null;
+      if (parts.length === 2) {
+        return parts[0] * 60 + parts[1];
+      }
+      if (parts.length === 3) {
+        return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+      return null;
+    },
+
+    escapeHtml: function (str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    },
+
+    debounce: function (fn, delay) {
+      let timer = null;
+      return function () {
+        const ctx = this;
+        const args = arguments;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () {
+          fn.apply(ctx, args);
+        }, delay);
+      };
+    },
+
+    copyToClipboard: function (text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(function () {
+          return fallbackCopy(text);
+        });
+      }
+      return fallbackCopy(text);
+    },
+
+    toast: function (message, type) {
+      const container = document.getElementById('dw-toast-container');
+      if (!container) return;
+
+      const el = document.createElement('div');
+      el.className = 'dw-toast' + (type ? ' dw-toast--' + type : '');
+      el.textContent = message;
+      container.appendChild(el);
+
+      // Не копим больше 3 тостов одновременно
+      while (container.children.length > 3) {
+        container.removeChild(container.firstChild);
+      }
+
+      setTimeout(function () {
+        el.classList.add('is-leaving');
+        setTimeout(function () {
+          if (el.parentNode) el.parentNode.removeChild(el);
+        }, 230);
+      }, 2400);
+    },
+
+    applySettingsToDOM: function (settings) {
+      const cfg = Object.assign({}, DW.state.settings, settings || {});
+      DW.state.settings = cfg;
+
+      const root = document.documentElement;
+      root.setAttribute('data-theme', cfg.theme || 'minimal-dark');
+      root.setAttribute('data-iridescent', cfg.iridescent || 'none');
+
+      document.body.setAttribute('data-theme', cfg.theme || 'minimal-dark');
+      document.body.classList.toggle('dw-turbo', Boolean(cfg.turbo));
+
+      const dimRatio = Math.max(0, Math.min(90, Number(cfg.bgDim) || 0)) / 100;
+      const blurPx = Math.max(0, Math.min(20, Number(cfg.bgBlur) || 0));
+      root.style.setProperty('--dw-bg-dim', String(dimRatio));
+      root.style.setProperty('--dw-bg-blur', blurPx + 'px');
+
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', THEME_COLORS[cfg.theme] || '#09090d');
+      }
+    }
+  };
+
+  function fallbackCopy(text) {
+    return new Promise(function (resolve) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+      resolve();
+    });
+  }
 })();
