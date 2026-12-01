@@ -1,7 +1,6 @@
 /* ==========================================================================
-   DuoWatch — Smart URL Parser, Multi-Engine Video Player & Synced Room Timer
-   Supports: VK Video API, HLS (.m3u8 via Hls.js), Native MP4/WebM,
-             Embed Iframes (YouTube/RuTube/Kodik/etc.) & External Site Cards
+   DuoWatch — Smart URL Parser, Cloudflare Worker Extractor, Kodik Auto-Sync,
+              Multi-Engine Video Player & Local File Sync
    ========================================================================== */
 
 (function () {
@@ -9,46 +8,22 @@
 
   const DW = (window.DW = window.DW || {});
 
-  // Известные домены, которые блокируют встраивание через X-Frame-Options / CSP
-  const XFRAME_BLOCKED_HOSTS = [
-    'jut.su',
-    'animego.org',
-    'animego.me',
-    'animego.la',
-    'animego.one',
-    'shikimori.one',
-    'shikimori.me',
-    'anilibria.tv',
-    'anilibria.top',
-    'aniliberty.top',
-    'yummy-anime.ru',
-    'yummyanime.tv',
-    'hdrezka.ag',
-    'rezka.ag',
-    'kinopoisk.ru',
-    'hd.kinopoisk.ru',
-    'netflix.com',
-    'okko.tv',
-    'ivi.ru',
-    'kion.ru',
-    'wink.ru',
-    'premier.one',
-    'start.ru',
-    'more.tv',
-    'twitch.tv',
-    'tiktok.com',
-    'instagram.com',
-    't.me'
-  ];
-
-  // Известные iframe-плееры, которые корректно открываются внутри контейнера
-  const EMBED_HOST_HINTS = [
+  const DIRECT_EMBED_HINTS = [
     'kodik.info',
     'kodik.cc',
     'kodik.biz',
+    'kodik.online',
+    'kodik.top',
+    'kodik.me',
+    'kodik.pw',
+    'kodikplayer.com',
+    'kodik-storage.com',
+    'gencit.info',
+    'arcchid.link',
     'aniqit.com',
     'anivod.com',
     'alloha.tv',
+    'stravers.live',
     'sibnet.ru',
     'kinescope.io',
     'player.vimeo.com',
@@ -59,12 +34,16 @@
     'youtube-nocookie.com/embed',
     'coub.com/embed',
     'myvi.tv/embed',
-    'stormo.tv/embed',
-    'pladform.ru',
     'voidboost.',
     'ashdi.vip',
     'cdnmovies'
   ];
+
+  const KODIK_URL_REGEX =
+    /(kodik|kodikplayer|kodik-storage|gencit\.info|arcchid\.link|aniqit\.com|anivod\.com|\/tvb\/|\/seria\/\d+|\/serial\/\d+|\/video\/\d+\/[a-z0-9]{8,}|\/uv\/\d+)/i;
+
+  const JUNK_IFRAME_REGEX =
+    /\/protected\/|fragment|comment|disqus|mc\.yandex|googletagmanager|doubleclick|vk\.com\/(rtrg|widget)|facebook\.com|t\.me\/|telegram|banner|reklama|teaser|promo|counter|metrica|captcha/i;
 
   let els = {};
   let hlsInstance = null;
@@ -75,12 +54,37 @@
   let vkIsPlaying = false;
   let vkPendingCommand = null;
 
+  // Kodik postMessage авто-синхронизация
+  let activeIframeEl = null;
+  let kodikActive = false;
+  let kodikConfirmed = false;
+  let kodikLoaded = false;
+  let kodikStarted = false;
+  let kodikInAd = false;
+  let kodikCurrentTime = 0;
+  let kodikDuration = 0;
+  let kodikIsPlaying = false;
+  let kodikPendingCommand = null;
+  let kodikAutoplayHintShown = false;
+
+  // Отмена зависшего запроса к парсеру
+  let activeResolveController = null;
+
+  // Защита от эхо-перезаписи при программном seek на HLS/Kodik
+  let pendingProgrammaticSeekTarget = null;
+  let pendingProgrammaticSeekUntil = 0;
+  let pendingInitialSeek = null;
+
+  // Локальный файл с устройства
+  let localObjectUrl = null;
+  let localFileName = '';
+
   let currentDescriptor = null;
   let programmaticDepth = 0;
   let bufferingTimer = null;
   let lastTimeEmit = 0;
 
-  // Виртуальный синхронный таймер для iframe и внешних сайтов
+  // Виртуальный синхронный таймер для обычных iframe и внешних сайтов
   let timerState = {
     isPlaying: false,
     baseTime: 0,
@@ -92,12 +96,17 @@
     onPlay: function () {},
     onPause: function () {},
     onSeek: function () {},
+    onKodikFirstStart: function () {},
     onBufferingChange: function () {},
     onTimeUpdate: function () {},
     onEnded: function () {},
     onTimerToggle: function () {},
     onTimerReset: function () {}
   };
+
+  function isLikelyKodikUrl(url) {
+    return KODIK_URL_REGEX.test(String(url || ''));
+  }
 
   function cacheDom() {
     els = {
@@ -115,18 +124,21 @@
       nowPlayingTitle: document.getElementById('dw-now-playing-title'),
       iframeTimerBar: document.getElementById('dw-iframe-timer-bar'),
       iframeTimerToggle: document.getElementById('dw-iframe-timer-toggle'),
-      iframeTimerVal: document.getElementById('dw-iframe-timer')
+      iframeTimerVal: document.getElementById('dw-iframe-timer'),
+      sourceBar: document.getElementById('dw-source-bar'),
+      localFileInput: document.getElementById('dw-local-file-input')
     };
   }
 
-  function runProgrammatic(fn) {
+  function runProgrammatic(fn, lockMs) {
+    const hold = typeof lockMs === 'number' ? Math.max(450, lockMs) : 1200;
     programmaticDepth += 1;
     try {
       return fn();
     } finally {
       setTimeout(function () {
         programmaticDepth = Math.max(0, programmaticDepth - 1);
-      }, 320);
+      }, hold);
     }
   }
 
@@ -135,17 +147,26 @@
   }
 
   // ------------------------------------------------------------------------
-  // 1. Умный парсер ссылок (VK, HLS .m3u8, MP4/WebM, Embeds, Внешние сайты)
+  // 1. Парсер ссылок + интеграция с Cloudflare Worker (/extract)
   // ------------------------------------------------------------------------
   function normalizeInputUrl(raw) {
     let str = String(raw || '').trim();
     if (!str) return '';
 
-    // Если пользователь вставил целиком HTML-код <iframe src="...">
+    if (str.startsWith('local://')) return str;
+
     const iframeMatch = str.match(/<iframe[^>]+src=["']([^"']+)["']/i);
     if (iframeMatch && iframeMatch[1]) {
       str = iframeMatch[1].trim();
+    } else if (/\s/.test(str)) {
+      const urlMatch = str.match(/(?:https?:)?\/\/[^\s"'<>]+/i);
+      if (urlMatch && urlMatch[0]) {
+        str = urlMatch[0].trim();
+      }
     }
+
+    str = str.replace(/^["'<>]+|["'<>]+$/g, '').trim();
+    if (!str) return '';
 
     if (str.startsWith('//')) {
       str = 'https:' + str;
@@ -157,17 +178,18 @@
 
   function extractDomainTitle(urlObj) {
     const host = (urlObj.hostname || '').replace(/^www\./i, '');
-    const pathPart = (urlObj.pathname || '')
-      .split('/')
-      .filter(Boolean)
-      .pop();
+    const pathPart = (urlObj.pathname || '').split('/').filter(Boolean).pop();
     if (pathPart && pathPart.length > 2 && pathPart.length < 48) {
-      return decodeURIComponent(pathPart).replace(/[-_]+/g, ' ');
+      try {
+        return decodeURIComponent(pathPart).replace(/[-_]+/g, ' ');
+      } catch (_) {
+        return pathPart;
+      }
     }
     return host || 'Видео';
   }
 
-  function parseVkUrl(urlStr, urlObj) {
+  function parseVkDirect(urlStr, urlObj) {
     const host = (urlObj.hostname || '').toLowerCase();
     const isVkHost =
       host === 'vk.com' ||
@@ -181,30 +203,18 @@
 
     let oid = null;
     let id = null;
-    let hash = urlObj.searchParams.get('hash') || '';
+    const hash = urlObj.searchParams.get('hash') || '';
 
-    // Вариант 1: Уже embed-ссылка video_ext.php?oid=...&id=...
     if (urlObj.pathname.includes('video_ext.php')) {
       oid = urlObj.searchParams.get('oid');
       id = urlObj.searchParams.get('id');
     }
 
-    // Вариант 2: /video-123_456, /clip-123_456, /video123_456
     if (!oid || !id) {
-      const pathMatch = urlStr.match(/(?:video|clip)(-?\d+)_(\d+)/i);
-      if (pathMatch) {
-        oid = pathMatch[1];
-        id = pathMatch[2];
-      }
-    }
-
-    // Вариант 3: z=video-123_456 в query
-    if (!oid || !id) {
-      const zParam = urlObj.searchParams.get('z') || '';
-      const zMatch = zParam.match(/(?:video|clip)(-?\d+)_(\d+)/i);
-      if (zMatch) {
-        oid = zMatch[1];
-        id = zMatch[2];
+      const m = urlStr.match(/(?:video|clip)(-?\d+)_(\d+)/i);
+      if (m) {
+        oid = m[1];
+        id = m[2];
       }
     }
 
@@ -216,33 +226,29 @@
       '&id=' +
       encodeURIComponent(id) +
       '&hd=2&js_api=1';
-
     if (hash) {
       embedUrl += '&hash=' + encodeURIComponent(hash);
     }
 
     return {
       type: 'vk',
+      url: embedUrl,
       rawUrl: urlStr,
-      embedUrl: embedUrl,
+      hasHash: Boolean(hash),
       badge: 'VK Видео',
-      defaultTitle: 'VK Видео (' + oid + '_' + id + ')',
-      canControl: true,
-      supportsRate: false
+      label: 'VK Видео',
+      title: 'VK Видео (' + oid + '_' + id + ')'
     };
   }
 
   function parseYouTubeOrRutube(urlStr, urlObj) {
     const host = (urlObj.hostname || '').toLowerCase();
 
-    // YouTube -> чистый embed
     if (host.includes('youtube.com') || host === 'youtu.be') {
       let videoId = '';
       if (host === 'youtu.be') {
         videoId = urlObj.pathname.replace(/^\//, '').split('/')[0];
-      } else if (urlObj.pathname.startsWith('/embed/')) {
-        videoId = urlObj.pathname.split('/')[2] || '';
-      } else if (urlObj.pathname.startsWith('/shorts/')) {
+      } else if (urlObj.pathname.startsWith('/embed/') || urlObj.pathname.startsWith('/shorts/')) {
         videoId = urlObj.pathname.split('/')[2] || '';
       } else {
         videoId = urlObj.searchParams.get('v') || '';
@@ -250,28 +256,25 @@
       if (videoId) {
         return {
           type: 'iframe',
+          url: 'https://www.youtube.com/embed/' + encodeURIComponent(videoId) + '?rel=0&playsinline=1',
           rawUrl: urlStr,
-          embedUrl: 'https://www.youtube.com/embed/' + encodeURIComponent(videoId) + '?rel=0&playsinline=1',
-          badge: 'YouTube Embed',
-          defaultTitle: 'YouTube (' + videoId + ')',
-          canControl: false,
-          supportsRate: false
+          badge: 'YouTube',
+          label: 'YouTube',
+          title: 'YouTube (' + videoId + ')'
         };
       }
     }
 
-    // RuTube -> embed
     if (host.includes('rutube.ru')) {
-      const rtMatch = urlObj.pathname.match(/\/(?:video|play\/embed)\/([a-zA-Z0-9]+)/);
-      if (rtMatch && rtMatch[1]) {
+      const rt = urlObj.pathname.match(/\/(?:video|play\/embed)\/([a-zA-Z0-9]+)/);
+      if (rt && rt[1]) {
         return {
           type: 'iframe',
+          url: 'https://rutube.ru/play/embed/' + rt[1],
           rawUrl: urlStr,
-          embedUrl: 'https://rutube.ru/play/embed/' + rtMatch[1],
-          badge: 'RuTube Embed',
-          defaultTitle: 'RuTube Видео',
-          canControl: false,
-          supportsRate: false
+          badge: 'RuTube',
+          label: 'RuTube',
+          title: 'RuTube Видео'
         };
       }
     }
@@ -284,12 +287,25 @@
     if (!normalized) {
       return {
         type: 'empty',
+        url: '',
         rawUrl: '',
-        embedUrl: '',
         badge: 'Ожидание',
+        label: 'Ожидание',
         title: 'Видео не выбрано',
-        canControl: false,
-        supportsRate: false
+        needsExtract: false
+      };
+    }
+
+    if (normalized.startsWith('local://')) {
+      const fname = normalized.replace('local://', '') || 'Локальный файл';
+      return {
+        type: 'local-wait',
+        url: normalized,
+        rawUrl: normalized,
+        badge: 'Локальный файл',
+        label: 'Локальный файл',
+        title: customTitle || '📁 ' + fname,
+        needsExtract: false
       };
     }
 
@@ -304,14 +320,15 @@
     const lowerPath = (urlObj.pathname || '').toLowerCase();
     const host = (urlObj.hostname || '').toLowerCase().replace(/^www\./, '');
 
-    // 1. VK Видео
-    const vkInfo = parseVkUrl(normalized, urlObj);
+    // 1. VK Видео (если уже с hash — запускаем сразу, если без hash — сначала пробуем через Worker)
+    const vkInfo = parseVkDirect(normalized, urlObj);
     if (vkInfo) {
-      vkInfo.title = customTitle || vkInfo.defaultTitle;
+      vkInfo.title = customTitle || vkInfo.title;
+      vkInfo.needsExtract = !vkInfo.hasHash;
       return vkInfo;
     }
 
-    // 2. HLS потоки (.m3u8) — Kodik, AniLibria и др.
+    // 2. Прямые HLS (.m3u8)
     if (
       lowerPath.includes('.m3u8') ||
       lowerUrl.includes('.m3u8?') ||
@@ -320,86 +337,451 @@
     ) {
       return {
         type: 'hls',
+        url: normalized,
         rawUrl: normalized,
-        embedUrl: normalized,
         badge: 'HLS .m3u8',
+        label: 'HLS поток',
         title: customTitle || extractDomainTitle(urlObj),
-        canControl: true,
-        supportsRate: true
+        needsExtract: false
       };
     }
 
-    // 3. Прямые видеофайлы (.mp4, .webm, .ogg, .mov, .m4v)
+    // 3. Прямые MP4 / WebM
     if (/\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(lowerPath) || /\.(mp4|webm)(\?|&|$)/i.test(lowerUrl)) {
       return {
         type: 'native',
+        url: normalized,
         rawUrl: normalized,
-        embedUrl: normalized,
         badge: lowerPath.includes('.webm') ? 'WebM' : 'MP4',
+        label: 'Прямое видео',
         title: customTitle || extractDomainTitle(urlObj),
-        canControl: true,
-        supportsRate: true
+        needsExtract: false
       };
     }
 
-    // 4. YouTube / RuTube авто-конвертация в embed
+    // 4. YouTube / RuTube
     const ytRt = parseYouTubeOrRutube(normalized, urlObj);
     if (ytRt) {
-      ytRt.title = customTitle || ytRt.defaultTitle;
+      ytRt.title = customTitle || ytRt.title;
+      ytRt.needsExtract = false;
       return ytRt;
     }
 
-    // 5. Известные сайты, запрещающие X-Frame-Options (Jut.su, AnimeGO и др.)
-    const isBlockedSite = XFRAME_BLOCKED_HOSTS.some(function (blocked) {
-      return host === blocked || host.endsWith('.' + blocked);
-    });
-    if (isBlockedSite) {
-      return {
-        type: 'external',
-        rawUrl: normalized,
-        embedUrl: normalized,
-        badge: 'Внешний сайт',
-        title: customTitle || host,
-        canControl: false,
-        supportsRate: false
-      };
-    }
-
-    // 6. Прямые embed-ссылки (Kodik, Sibnet, Alloha, Kinescope, /embed/, /player/)
+    // 5. Уже прямая ссылка на балансер / embed-плеер
     const isDirectEmbed =
-      EMBED_HOST_HINTS.some(function (hint) {
-        return lowerUrl.includes(hint);
+      DIRECT_EMBED_HINTS.some(function (h) {
+        return lowerUrl.includes(h);
       }) ||
-      /\/(embed|player|iframe|videoembed|shell\.php)/i.test(lowerPath) ||
+      /\/(embed|player|iframe|videoembed|tvb|seria)\//i.test(lowerPath) ||
       host.startsWith('player.') ||
       host.startsWith('embed.');
 
     if (isDirectEmbed) {
       return {
         type: 'iframe',
+        url: normalized,
         rawUrl: normalized,
-        embedUrl: normalized,
-        badge: 'Embed + Таймер',
+        badge: 'Плеер · ' + host,
+        label: host,
         title: customTitle || host,
-        canControl: false,
-        supportsRate: false
+        needsExtract: false
       };
     }
 
-    // 7. Прочие обычные веб-страницы -> безопасная карточка внешнего просмотра с таймером
+    // 6. Любая веб-страница сайта -> прогоняем через Cloudflare Worker (/extract)
     return {
       type: 'external',
+      url: normalized,
       rawUrl: normalized,
-      embedUrl: normalized,
-      badge: 'Сайт · Таймер',
+      badge: 'Внешний сайт',
+      label: host,
       title: customTitle || host,
-      canControl: false,
-      supportsRate: false
+      needsExtract: true
     };
   }
 
+  function isJunkIframe(iframeUrl, pageUrl) {
+    if (!iframeUrl) return true;
+    if (JUNK_IFRAME_REGEX.test(iframeUrl)) return true;
+
+    try {
+      const iObj = new URL(iframeUrl);
+      const pObj = new URL(pageUrl);
+      const iHost = iObj.hostname.replace(/^www\./i, '').toLowerCase();
+      const pHost = pObj.hostname.replace(/^www\./i, '').toLowerCase();
+      const iPath = iObj.pathname.toLowerCase();
+
+      // Если iframe с того же домена, что и страница, но не похож на плеер — это виджет/комменты
+      if (iHost === pHost && !/(player|embed|video|stream|watch|frame)/i.test(iPath)) {
+        return true;
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
+  function labelIframePlayer(iframeUrl, idx) {
+    let host = 'Плеер';
+    try {
+      host = new URL(iframeUrl).hostname.replace(/^www\./i, '');
+    } catch (_) {}
+
+    const lower = iframeUrl.toLowerCase();
+    if (isLikelyKodikUrl(lower)) {
+      return 'Плеер ' + (idx + 1) + ' · Kodik';
+    }
+    if (lower.includes('alloha') || lower.includes('stravers.live')) {
+      return 'Плеер ' + (idx + 1) + ' · ' + host.split('.')[0];
+    }
+    if (lower.includes('sibnet')) {
+      return 'Плеер ' + (idx + 1) + ' · Sibnet';
+    }
+    return 'Плеер ' + (idx + 1) + ' · ' + host;
+  }
+
+  function abortResolve() {
+    if (activeResolveController) {
+      try {
+        activeResolveController.abort();
+      } catch (_) {}
+      activeResolveController = null;
+    }
+  }
+
+  function extractSourcesFromHtml(html, pageUrl, customTitle, fallbackParsed) {
+    const text = String(html || '');
+    const sources = [];
+    const seen = new Set();
+
+    function addUrl(url) {
+      let clean = String(url || '').replace(/\\\//g, '/').replace(/&amp;/g, '&').trim();
+      if (!clean || clean.startsWith('javascript:') || clean.startsWith('about:')) return '';
+      if (clean.startsWith('//')) clean = 'https:' + clean;
+      else if (clean.startsWith('/')) {
+        try {
+          clean = new URL(clean, pageUrl).href;
+        } catch (_) {
+          return '';
+        }
+      }
+      if (!/^https?:\/\//i.test(clean)) return '';
+      return clean;
+    }
+
+    // 1. VK embed с hash
+    const vkMatch = text.match(/https?:\/\/(?:www\.)?vk(?:video)?\.(?:com|ru)\/video_ext\.php\?[^"'\\s<>]+/i);
+    if (vkMatch && vkMatch[0]) {
+      const vkUrl = addUrl(vkMatch[0]);
+      if (vkUrl && !seen.has(vkUrl)) {
+        seen.add(vkUrl);
+        sources.push({ type: 'vk', url: vkUrl, label: 'VK Видео', badge: 'VK Видео' });
+      }
+    }
+
+    // 2. Все iframe (src / data-src)
+    const foundIframes = [];
+    const iframeRe = /<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi;
+    let m = null;
+    while ((m = iframeRe.exec(text)) !== null) {
+      const u = addUrl(m[1]);
+      if (u && !seen.has(u) && !isJunkIframe(u, pageUrl)) {
+        seen.add(u);
+        foundIframes.push(u);
+      }
+    }
+
+    // Дополнительно ищем зашитые в скрипты ссылки Kodik / балансеров
+    const scriptKodikRe = /((?:https?:)?\/\/[a-z0-9.-]+\/(?:seria|serial|video|uv|tvb|embed)\/[^"'\\s<>]+)/gi;
+    while ((m = scriptKodikRe.exec(text)) !== null) {
+      const u = addUrl(m[1]);
+      if (u && !seen.has(u) && !isJunkIframe(u, pageUrl)) {
+        seen.add(u);
+        foundIframes.push(u);
+      }
+    }
+
+    foundIframes.sort(function (a, b) {
+      return (isLikelyKodikUrl(b) ? 1 : 0) - (isLikelyKodikUrl(a) ? 1 : 0);
+    });
+
+    foundIframes.forEach(function (ifr, idx) {
+      const label = labelIframePlayer(ifr, idx);
+      sources.push({ type: 'iframe', url: ifr, label: label, badge: label });
+    });
+
+    // 3. Прямые .m3u8 / .mp4
+    const mediaRe = /https?:\/\/[^"'\\s<>]+\.(?:m3u8|mp4)(?:\?[^"'\\s<>]*)?/gi;
+    while ((m = mediaRe.exec(text)) !== null) {
+      const u = addUrl(m[0]);
+      if (!u || seen.has(u) || JUNK_IFRAME_REGEX.test(u)) continue;
+      seen.add(u);
+      const isHls = u.toLowerCase().includes('.m3u8');
+      sources.push({
+        type: isHls ? 'hls' : 'native',
+        url: u,
+        label: isHls ? 'HLS Auto' : 'MP4 Auto',
+        badge: isHls ? 'HLS' : 'MP4'
+      });
+    }
+
+    let pageTitle = '';
+    const titleMatch = text.match(/<title[^>]*>([^<]{2,120})<\/title>/i);
+    if (titleMatch && titleMatch[1]) {
+      pageTitle = titleMatch[1].replace(/\s+/g, ' ').trim();
+    }
+
+    return {
+      rawUrl: fallbackParsed.rawUrl,
+      title: customTitle || pageTitle || fallbackParsed.title,
+      sources: sources.slice(0, 8)
+    };
+  }
+
+  function fetchTextWithTimeout(url, ms) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ctrl
+      ? setTimeout(function () {
+          try { ctrl.abort(); } catch (_) {}
+        }, ms)
+      : null;
+    return fetch(url, { method: 'GET', mode: 'cors', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (res) {
+        if (tid) clearTimeout(tid);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .catch(function (err) {
+        if (tid) clearTimeout(tid);
+        throw err;
+      });
+  }
+
+  function resolveViaClientProxy(rawInput, customTitle) {
+    const parsed = parseUrl(rawInput, customTitle);
+    if (!parsed || !parsed.needsExtract) {
+      return Promise.resolve({ failed: true, rawUrl: rawInput, title: customTitle || '', sources: [] });
+    }
+
+    const encoded = encodeURIComponent(parsed.rawUrl);
+    const proxies = [
+      'https://api.codetabs.com/v1/proxy?quest=' + encoded,
+      'https://api.allorigins.win/raw?url=' + encoded
+    ];
+
+    function tryNext(idx) {
+      if (idx >= proxies.length) {
+        return Promise.resolve({
+          failed: true,
+          rawUrl: parsed.rawUrl,
+          title: parsed.title,
+          sources: []
+        });
+      }
+      return fetchTextWithTimeout(proxies[idx], 7000)
+        .then(function (html) {
+          const extracted = extractSourcesFromHtml(html, parsed.rawUrl, customTitle, parsed);
+          if (extracted.sources && extracted.sources.length) {
+            return extracted;
+          }
+          return tryNext(idx + 1);
+        })
+        .catch(function () {
+          return tryNext(idx + 1);
+        });
+    }
+
+    return tryNext(0);
+  }
+
+  function resolveUrl(rawInput, customTitle, options) {
+    const opts = options || {};
+    const parsed = parseUrl(rawInput, customTitle);
+    if (!parsed) {
+      return Promise.resolve(null);
+    }
+
+    const parserBase = String(DW.PARSER_URL || '').replace(/\/+$/, '');
+
+    // Если ссылка прямая (mp4/m3u8/youtube/embed/local) или Worker не настроен — отдаём сразу
+    if (!parsed.needsExtract || !parserBase) {
+      return Promise.resolve({
+        rawUrl: parsed.rawUrl,
+        title: parsed.title,
+        sources:
+          parsed.type === 'empty'
+            ? []
+            : [
+                {
+                  type: parsed.type,
+                  url: parsed.url,
+                  label: parsed.label,
+                  badge: parsed.badge
+                }
+              ]
+      });
+    }
+
+    // Отменяем предыдущий зависший запрос к парсеру, если он ещё висел
+    abortResolve();
+
+    const endpoint = parserBase + '/extract?url=' + encodeURIComponent(parsed.rawUrl);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activeResolveController = controller;
+    let timedOut = false;
+    const timeoutMs = Number(opts.timeoutMs) || 6500;
+    const timeoutId = controller
+      ? setTimeout(function () {
+          timedOut = true;
+          try {
+            controller.abort();
+          } catch (_) {}
+        }, timeoutMs)
+      : null;
+
+    return fetch(endpoint, {
+      method: 'GET',
+      mode: 'cors',
+      signal: controller ? controller.signal : undefined
+    })
+      .then(function (res) {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (activeResolveController === controller) activeResolveController = null;
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || !data.ok) {
+          throw new Error((data && data.error) || 'Парсер не нашёл видео на странице');
+        }
+
+        const sources = [];
+
+        // 1. Прямые видео (.m3u8 / .mp4) — прогоняем через /proxy воркера, чтобы не было 403/CORS
+        if (Array.isArray(data.videos)) {
+          data.videos.forEach(function (v) {
+            if (!v || (!v.proxyUrl && !v.url)) return;
+            const isHls = v.type === 'hls';
+            const q = v.quality || 'Auto';
+            sources.push({
+              type: isHls ? 'hls' : 'native',
+              url: v.proxyUrl || v.url,
+              label: (isHls ? 'HLS ' : 'MP4 ') + q,
+              badge: (isHls ? 'HLS ' : 'MP4 ') + q
+            });
+          });
+        }
+
+        // 2. VK embed с вытащенным hash
+        if (data.vkEmbed) {
+          sources.push({
+            type: 'vk',
+            url: data.vkEmbed,
+            label: 'VK Видео',
+            badge: 'VK Видео'
+          });
+        }
+
+        // 3. Встроенные балансеры — Kodik ставим первым для автосинхронизации
+        if (Array.isArray(data.iframes)) {
+          const cleanIframes = data.iframes
+            .filter(function (ifr) {
+              return !isJunkIframe(ifr, data.sourceUrl || parsed.rawUrl);
+            })
+            .sort(function (a, b) {
+              return (isLikelyKodikUrl(b) ? 1 : 0) - (isLikelyKodikUrl(a) ? 1 : 0);
+            });
+
+          cleanIframes.forEach(function (ifr, idx) {
+            const label = labelIframePlayer(ifr, idx);
+            sources.push({
+              type: 'iframe',
+              url: ifr,
+              label: label,
+              badge: label
+            });
+          });
+        }
+
+        const resolvedTitle = customTitle || data.title || parsed.title;
+
+        // Если парсер ничего не нашёл — оставляем аккуратный fallback
+        if (!sources.length) {
+          sources.push({
+            type: parsed.type === 'vk' ? 'vk' : 'external',
+            url: parsed.url,
+            label: parsed.label,
+            badge: parsed.badge
+          });
+        }
+
+        return {
+          rawUrl: parsed.rawUrl,
+          title: resolvedTitle,
+          sources: sources.slice(0, 8)
+        };
+      })
+      .catch(function (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (activeResolveController === controller) activeResolveController = null;
+
+        // Если запрос отменён новым запуском видео — молча выходим без ошибки
+        if (!timedOut && err && err.name === 'AbortError') {
+          return { aborted: true, rawUrl: parsed.rawUrl, title: parsed.title, sources: [] };
+        }
+
+        let reason = 'не удалось разобрать страницу';
+        if (timedOut) {
+          reason = 'workers.dev не ответил (в РФ часто нужен VPN)';
+        } else if (err && /failed to fetch|networkerror/i.test(String(err.message || err))) {
+          reason = 'нет доступа к workers.dev (в РФ нужен VPN)';
+        } else if (parsed.type === 'vk' && !parsed.hasHash) {
+          reason = 'ссылка VK без hash — скопируйте «Код для вставки» (iframe) из VK';
+        } else if (err && err.message) {
+          reason = err.message;
+        }
+        if (!opts.silent) {
+          DW.utils.toast('Парсер: ' + reason, 'error');
+        }
+        return {
+          failed: true,
+          networkBlocked: Boolean(timedOut || (err && /failed to fetch|networkerror/i.test(String(err.message || err)))),
+          errorReason: reason,
+          rawUrl: parsed.rawUrl,
+          title: parsed.title,
+          sources: []
+        };
+      });
+  }
+
   // ------------------------------------------------------------------------
-  // 2. Виртуальный синхронный таймер (для Embed Iframe и External Site)
+  // 2. Переключатель источников (Плеер 1 / Плеер 2 / 1080p / 720p)
+  // ------------------------------------------------------------------------
+  function renderSourceBar(sources, activeIndex) {
+    if (!els.sourceBar) return;
+
+    if (!Array.isArray(sources) || sources.length <= 1) {
+      els.sourceBar.innerHTML = '';
+      els.sourceBar.classList.add('hidden');
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    sources.forEach(function (src, idx) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dw-source-pill' + (idx === activeIndex ? ' is-active' : '');
+      btn.dataset.sourceIdx = String(idx);
+      btn.textContent = src.label || 'Источник ' + (idx + 1);
+      fragment.appendChild(btn);
+    });
+
+    els.sourceBar.innerHTML = '';
+    els.sourceBar.appendChild(fragment);
+    els.sourceBar.classList.remove('hidden');
+  }
+
+  // ------------------------------------------------------------------------
+  // 3. Виртуальный синхронный таймер (для не-Kodik iframe и внешних сайтов)
   // ------------------------------------------------------------------------
   function getTimerCurrentSeconds() {
     if (!timerState.isPlaying) {
@@ -458,7 +840,7 @@
   }
 
   // ------------------------------------------------------------------------
-  // 3. Очистка и переключение режимов плеера
+  // 4. Очистка и переключение движков плеера
   // ------------------------------------------------------------------------
   function clearBufferingTimer() {
     if (bufferingTimer) {
@@ -471,13 +853,18 @@
     }
   }
 
-  function destroyActivePlayer() {
+  function destroyActivePlayer(keepLocalBlob) {
     clearBufferingTimer();
     stopTimerLoop();
     timerState.isPlaying = false;
     timerState.baseTime = 0;
 
-    // Очистка HLS.js
+    if (!keepLocalBlob && localObjectUrl) {
+      URL.revokeObjectURL(localObjectUrl);
+      localObjectUrl = null;
+      localFileName = '';
+    }
+
     if (hlsInstance) {
       try {
         hlsInstance.destroy();
@@ -485,7 +872,6 @@
       hlsInstance = null;
     }
 
-    // Очистка нативного <video>
     if (els.video) {
       try {
         els.video.pause();
@@ -496,13 +882,27 @@
       els.video.classList.add('hidden');
     }
 
-    // Очистка VK / Iframe
     vkPlayer = null;
     vkReady = false;
     vkCurrentTime = 0;
     vkDuration = 0;
     vkIsPlaying = false;
     vkPendingCommand = null;
+
+    activeIframeEl = null;
+    kodikActive = false;
+    kodikConfirmed = false;
+    kodikLoaded = false;
+    kodikStarted = false;
+    kodikInAd = false;
+    kodikCurrentTime = 0;
+    kodikDuration = 0;
+    kodikIsPlaying = false;
+    kodikPendingCommand = null;
+    kodikAutoplayHintShown = false;
+    pendingProgrammaticSeekTarget = null;
+    pendingProgrammaticSeekUntil = 0;
+    pendingInitialSeek = null;
 
     if (els.embedMount) {
       els.embedMount.innerHTML = '';
@@ -514,17 +914,14 @@
     if (els.iframeTimerBar) els.iframeTimerBar.classList.add('hidden');
   }
 
-  // ------------------------------------------------------------------------
-  // 4. Инициализация движков (Native / HLS / VK / Iframe / External)
-  // ------------------------------------------------------------------------
-  function initNativeOrHls(desc) {
+  function initNativeOrHls(url, isHls) {
     const video = els.video;
     if (!video) return;
 
     video.classList.remove('hidden');
     video.playbackRate = 1.0;
 
-    if (desc.type === 'hls') {
+    if (isHls) {
       if (typeof window.Hls !== 'undefined' && window.Hls.isSupported()) {
         hlsInstance = new window.Hls({
           enableWorker: true,
@@ -532,7 +929,7 @@
           backBufferLength: 30,
           maxBufferLength: 30
         });
-        hlsInstance.loadSource(desc.embedUrl);
+        hlsInstance.loadSource(url);
         hlsInstance.attachMedia(video);
 
         hlsInstance.on(window.Hls.Events.ERROR, function (_, data) {
@@ -542,7 +939,7 @@
           } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
             hlsInstance.recoverMediaError();
           } else {
-            DW.utils.toast('Поток HLS недоступен или заблокирован CORS', 'error');
+            DW.utils.toast('Поток HLS недоступен — попробуйте другой плеер выше', 'error');
             try {
               hlsInstance.destroy();
             } catch (_) {}
@@ -550,42 +947,38 @@
           }
         });
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        // Нативная поддержка HLS (iOS / Safari WebView)
-        video.src = desc.embedUrl;
+        video.src = url;
       } else {
         DW.utils.toast('Браузер не поддерживает потоки .m3u8', 'error');
       }
     } else {
-      video.src = desc.embedUrl;
+      video.src = url;
     }
   }
 
-  function initVkPlayer(desc) {
+  function initVkPlayer(embedUrl) {
     if (!els.embedMount) return;
     els.embedMount.classList.remove('hidden');
 
     const iframe = document.createElement('iframe');
     iframe.id = 'dw-vk-iframe';
-    iframe.src = desc.embedUrl;
+    iframe.src = embedUrl;
     iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;';
     iframe.setAttribute('allowfullscreen', '');
     iframe.setAttribute('frameborder', '0');
 
     els.embedMount.appendChild(iframe);
+    activeIframeEl = iframe;
 
     iframe.addEventListener('load', function () {
       if (typeof window.VK === 'undefined' || !window.VK.VideoPlayer) {
-        DW.utils.toast('VK Player API недоступен — используем синхро-таймер', 'error');
         if (els.iframeTimerBar) els.iframeTimerBar.classList.remove('hidden');
         return;
       }
 
       try {
         vkPlayer = window.VK.VideoPlayer(iframe);
-      } catch (err) {
-        if (typeof DW.reportError === 'function') {
-          DW.reportError('VK VideoPlayer init: ' + (err.message || err));
-        }
+      } catch (_) {
         return;
       }
 
@@ -598,14 +991,9 @@
         if (vkPendingCommand) {
           const cmd = vkPendingCommand;
           vkPendingCommand = null;
-          if (typeof cmd.seek === 'number') {
-            DW.player.seek(cmd.seek, true);
-          }
-          if (cmd.play === true) {
-            DW.player.play(true);
-          } else if (cmd.play === false) {
-            DW.player.pause(true);
-          }
+          if (typeof cmd.seek === 'number') DW.player.seek(cmd.seek, true);
+          if (cmd.play === true) DW.player.play(true);
+          else if (cmd.play === false) DW.player.pause(true);
         }
       });
 
@@ -614,11 +1002,8 @@
         vkIsPlaying = true;
         DW.state.isPlaying = true;
         if (state && typeof state.time === 'number') vkCurrentTime = state.time;
-        if (state && typeof state.duration === 'number') vkDuration = state.duration;
         clearBufferingTimer();
-        if (!isProgrammatic()) {
-          handlers.onPlay(vkCurrentTime);
-        }
+        if (!isProgrammatic()) handlers.onPlay(vkCurrentTime);
       });
 
       vkPlayer.on('resumed', function (state) {
@@ -626,18 +1011,14 @@
         DW.state.isPlaying = true;
         if (state && typeof state.time === 'number') vkCurrentTime = state.time;
         clearBufferingTimer();
-        if (!isProgrammatic()) {
-          handlers.onPlay(vkCurrentTime);
-        }
+        if (!isProgrammatic()) handlers.onPlay(vkCurrentTime);
       });
 
       vkPlayer.on('paused', function (state) {
         vkIsPlaying = false;
         DW.state.isPlaying = false;
         if (state && typeof state.time === 'number') vkCurrentTime = state.time;
-        if (!isProgrammatic()) {
-          handlers.onPause(vkCurrentTime);
-        }
+        if (!isProgrammatic()) handlers.onPause(vkCurrentTime);
       });
 
       vkPlayer.on('timeupdate', function (state) {
@@ -649,16 +1030,8 @@
           vkDuration = state.duration;
           DW.state.duration = vkDuration;
         }
-
-        // Детектируем ручную перемотку в VK (скачок > 1.8 сек между тиками)
         if (!isProgrammatic() && Math.abs(vkCurrentTime - prevTime) > 1.8 && prevTime > 0) {
           handlers.onSeek(vkCurrentTime, vkIsPlaying);
-        }
-
-        const now = Date.now();
-        if (now - lastTimeEmit > 500) {
-          lastTimeEmit = now;
-          handlers.onTimeUpdate(vkCurrentTime, vkDuration);
         }
       });
 
@@ -667,53 +1040,323 @@
         DW.state.isPlaying = false;
         handlers.onEnded();
       });
-
-      vkPlayer.on('error', function () {
-        DW.utils.toast('VK Видео сообщило об ошибке загрузки', 'error');
-      });
-
-      // Поддержка события буферизации, если версия VK API его отдаёт
-      try {
-        vkPlayer.on('buffering', function () {
-          scheduleLocalBuffering(true);
-        });
-      } catch (_) {}
     });
   }
 
-  function initIframePlayer(desc) {
+  function flushKodikPendingCommand() {
+    if (!kodikPendingCommand || !activeIframeEl || !activeIframeEl.contentWindow) return;
+    const cmd = kodikPendingCommand;
+    kodikPendingCommand = null;
+    runProgrammatic(function () {
+      if (typeof cmd.seek === 'number' && isFinite(cmd.seek)) {
+        pendingProgrammaticSeekTarget = cmd.seek;
+        pendingProgrammaticSeekUntil = Date.now() + 3000;
+        kodikCurrentTime = cmd.seek;
+        sendKodikCommand({ method: 'seek', seconds: Math.floor(cmd.seek) });
+      }
+      if (cmd.play === true) {
+        kodikIsPlaying = true;
+        sendKodikCommand({ method: 'play' });
+      } else if (cmd.play === false) {
+        kodikIsPlaying = false;
+        sendKodikCommand({ method: 'pause' });
+      }
+    }, 1500);
+  }
+
+  function initIframePlayer(embedUrl) {
     if (!els.embedMount) return;
     els.embedMount.classList.remove('hidden');
 
+    const isKodik = isLikelyKodikUrl(embedUrl);
+
     const iframe = document.createElement('iframe');
-    iframe.src = desc.embedUrl;
-    iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    iframe.src = embedUrl;
+    iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;';
     iframe.setAttribute('allowfullscreen', '');
     iframe.setAttribute('frameborder', '0');
+    iframe.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
     els.embedMount.appendChild(iframe);
+    activeIframeEl = iframe;
 
-    if (els.iframeTimerBar) {
-      els.iframeTimerBar.classList.remove('hidden');
+    if (isKodik) {
+      kodikActive = true;
+      kodikConfirmed = false;
+      kodikLoaded = false;
+      kodikStarted = false;
+      kodikInAd = false;
+      kodikPendingCommand = null;
+      kodikAutoplayHintShown = false;
+
+      if (els.typeBadge) els.typeBadge.textContent = 'Kodik Синхро';
+      if (els.iframeTimerBar) els.iframeTimerBar.classList.add('hidden');
+      stopTimerLoop();
+
+      iframe.addEventListener('load', function () {
+        kodikLoaded = true;
+        if (kodikPendingCommand) {
+          setTimeout(flushKodikPendingCommand, 350);
+        }
+        const isLocalProto =
+          window.location.protocol === 'file:' || window.location.protocol === 'content:';
+        if (isLocalProto) {
+          setTimeout(function () {
+            if (DW.state.playerType === 'iframe' && kodikActive && !kodikConfirmed) {
+              DW.utils.toast('Kodik может не синкаться из локального file:// — лучше через APK/HTTPS');
+            }
+          }, 3500);
+        }
+      });
+    } else {
+      if (els.iframeTimerBar) {
+        els.iframeTimerBar.classList.remove('hidden');
+      }
+      setTimerState(false, 0);
     }
-    setTimerState(false, 0);
   }
 
-  function initExternalCard(desc) {
+  function initExternalCard(rawUrl, title, isLocalPrompt) {
     if (!els.externalCard) return;
     els.externalCard.classList.remove('hidden');
-    if (els.externalTitle) els.externalTitle.textContent = desc.title || 'Внешний сайт';
-    if (els.externalUrl) els.externalUrl.textContent = desc.rawUrl;
-    if (els.extOpenLink) els.extOpenLink.href = desc.rawUrl;
+
+    if (els.externalTitle) {
+      els.externalTitle.textContent = isLocalPrompt
+        ? 'Партнёр смотрит локальный файл'
+        : title || 'Внешний сайт';
+    }
+    if (els.externalUrl) {
+      els.externalUrl.textContent = isLocalPrompt
+        ? 'Выберите файл: ' + title
+        : rawUrl;
+    }
+
+    if (els.extOpenLink) {
+      if (isLocalPrompt) {
+        els.extOpenLink.href = '#';
+        els.extOpenLink.textContent = '📁 Выбрать файл с устройства';
+        els.extOpenLink.dataset.localTrigger = 'true';
+      } else {
+        els.extOpenLink.href = rawUrl;
+        els.extOpenLink.textContent = 'Открыть сайт в браузере ↗';
+        els.extOpenLink.dataset.localTrigger = 'false';
+      }
+    }
+
     setTimerState(false, 0);
   }
 
   // ------------------------------------------------------------------------
-  // 5. Навешивание слушателей на нативный <video> и кнопки таймера
+  // 5. Kodik postMessage слушатель (авто-синхронизация балансера Kodik/gencit)
+  // ------------------------------------------------------------------------
+  function sendKodikCommand(valueObj) {
+    if (!activeIframeEl || !activeIframeEl.contentWindow) return;
+    try {
+      activeIframeEl.contentWindow.postMessage(
+        {
+          key: 'kodik_player_api',
+          value: valueObj
+        },
+        '*'
+      );
+    } catch (_) {}
+  }
+
+  function parseKodikSeconds(val) {
+    if (typeof val === 'number') return val;
+    if (typeof val === 'string' && val.trim() !== '') return Number(val);
+    if (val && typeof val === 'object') {
+      if (val.time !== undefined) return Number(val.time);
+      if (val.seconds !== undefined) return Number(val.seconds);
+    }
+    return NaN;
+  }
+
+  function normalizeIframeMessage(rawData, fromActiveFrame) {
+    let data = rawData;
+    if (typeof data === 'string') {
+      const trimmed = data.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          data = JSON.parse(trimmed);
+        } catch (_) {
+          return null;
+        }
+      } else {
+        return null;
+      }
+    }
+
+    if (!data || typeof data !== 'object') return null;
+
+    if (typeof data.key === 'string' && data.key.startsWith('kodik_player_')) {
+      return { key: data.key, value: data.value };
+    }
+
+    if (!fromActiveFrame) return null;
+
+    const evName = String(data.event || data.type || data.action || '').toLowerCase();
+    if (!evName) return null;
+
+    if (evName === 'play' || evName === 'started' || evName === 'video_started') {
+      return { key: 'kodik_player_play', value: data.time || data.seconds || data.value };
+    }
+    if (evName === 'pause' || evName === 'paused') {
+      return { key: 'kodik_player_pause', value: data.time || data.seconds || data.value };
+    }
+    if (evName === 'time' || evName === 'timeupdate' || evName === 'time_update') {
+      return { key: 'kodik_player_time_update', value: data.time !== undefined ? data.time : data.value };
+    }
+    if (evName === 'seek' || evName === 'seeked') {
+      return { key: 'kodik_player_seek', value: data.time !== undefined ? data.time : data.value };
+    }
+    if (evName === 'duration' || evName === 'duration_update') {
+      return { key: 'kodik_player_duration_update', value: data.duration !== undefined ? data.duration : data.value };
+    }
+    if (evName === 'end' || evName === 'ended' || evName === 'finish') {
+      return { key: 'kodik_player_video_ended', value: null };
+    }
+    return null;
+  }
+
+  function bindKodikListener() {
+    DW._iframeMsgLog = [];
+
+    window.addEventListener('message', function (event) {
+      if (DW.state.playerType !== 'iframe') return;
+
+      const fromActiveFrame = Boolean(
+        activeIframeEl && activeIframeEl.contentWindow && event.source === activeIframeEl.contentWindow
+      );
+
+      if (fromActiveFrame && event.data) {
+        DW._iframeMsgLog.push(event.data);
+        if (DW._iframeMsgLog.length > 10) DW._iframeMsgLog.shift();
+      }
+
+      const norm = normalizeIframeMessage(event && event.data, fromActiveFrame);
+      if (!norm) return;
+
+      const data = norm;
+
+      if (!kodikConfirmed) {
+        kodikActive = true;
+        kodikConfirmed = true;
+        kodikLoaded = true;
+        if (els.typeBadge) els.typeBadge.textContent = 'Kodik Авто-Синхро';
+        if (els.iframeTimerBar) els.iframeTimerBar.classList.add('hidden');
+        stopTimerLoop();
+        DW.utils.toast('Автосинхронизация Kodik активна', 'success');
+      }
+
+      const key = data.key;
+      const val = data.value;
+
+      if (key === 'kodik_player_ad_started' || key === 'kodik_player_ad_start') {
+        kodikInAd = true;
+        return;
+      }
+
+      if (
+        key === 'kodik_player_ad_ended' ||
+        key === 'kodik_player_ad_end' ||
+        key === 'kodik_player_ad_complete'
+      ) {
+        kodikInAd = false;
+        return;
+      }
+
+      if (key === 'kodik_player_play' || key === 'kodik_player_video_started') {
+        kodikInAd = false;
+        kodikIsPlaying = true;
+        DW.state.isPlaying = true;
+
+        if (!kodikStarted) {
+          kodikStarted = true;
+          kodikPendingCommand = null;
+          if (!isProgrammatic()) {
+            const handledBySync = handlers.onKodikFirstStart(kodikCurrentTime);
+            if (!handledBySync) {
+              handlers.onPlay(kodikCurrentTime);
+            }
+          }
+          return;
+        }
+
+        if (!isProgrammatic()) {
+          handlers.onPlay(kodikCurrentTime);
+        }
+      } else if (key === 'kodik_player_pause') {
+        kodikIsPlaying = false;
+        DW.state.isPlaying = false;
+        if (!kodikInAd && !isProgrammatic()) {
+          handlers.onPause(kodikCurrentTime);
+        }
+      } else if (key === 'kodik_player_time_update') {
+        const sec = parseKodikSeconds(val);
+        if (!isNaN(sec)) {
+          const prev = kodikCurrentTime;
+          kodikCurrentTime = sec;
+          DW.state.currentTime = sec;
+
+          const matchesPending =
+            pendingProgrammaticSeekTarget !== null &&
+            Date.now() < pendingProgrammaticSeekUntil &&
+            Math.abs(sec - pendingProgrammaticSeekTarget) < 3.5;
+
+          if (matchesPending) {
+            pendingProgrammaticSeekTarget = null;
+            pendingProgrammaticSeekUntil = 0;
+          } else if (!kodikInAd && kodikStarted && !isProgrammatic() && prev > 0 && Math.abs(sec - prev) > 2.5) {
+            handlers.onSeek(sec, kodikIsPlaying);
+          }
+
+          const now = Date.now();
+          if (now - lastTimeEmit > 500) {
+            lastTimeEmit = now;
+            handlers.onTimeUpdate(sec, kodikDuration);
+          }
+        }
+      } else if (key === 'kodik_player_seek') {
+        const sec = parseKodikSeconds(val);
+        if (!isNaN(sec)) {
+          kodikCurrentTime = sec;
+          DW.state.currentTime = sec;
+
+          const matchesPending =
+            pendingProgrammaticSeekTarget !== null &&
+            Date.now() < pendingProgrammaticSeekUntil &&
+            Math.abs(sec - pendingProgrammaticSeekTarget) < 3.5;
+
+          if (matchesPending) {
+            pendingProgrammaticSeekTarget = null;
+            pendingProgrammaticSeekUntil = 0;
+            return;
+          }
+
+          if (!kodikInAd && !isProgrammatic()) {
+            handlers.onSeek(sec, kodikIsPlaying);
+          }
+        }
+      } else if (key === 'kodik_player_duration_update') {
+        const dur = parseKodikSeconds(val);
+        if (!isNaN(dur)) {
+          kodikDuration = dur;
+          DW.state.duration = dur;
+        }
+      } else if (key === 'kodik_player_video_ended') {
+        kodikIsPlaying = false;
+        DW.state.isPlaying = false;
+        handlers.onEnded();
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------------
+  // 6. Слушатели нативного <video> и кнопок таймера
   // ------------------------------------------------------------------------
   function scheduleLocalBuffering(active) {
     if (active) {
       if (bufferingTimer || DW.state.isLocalBuffering) return;
-      // Небольшая задержка 450мс отсекает микро-буфер при обычной перемотке
       bufferingTimer = setTimeout(function () {
         bufferingTimer = null;
         if (DW.state.playerType === 'native' || DW.state.playerType === 'hls') {
@@ -733,37 +1376,36 @@
 
     video.addEventListener('play', function () {
       DW.state.isPlaying = true;
-      if (!isProgrammatic()) {
-        handlers.onPlay(video.currentTime || 0);
-      }
+      if (!isProgrammatic()) handlers.onPlay(video.currentTime || 0);
     });
 
     video.addEventListener('pause', function () {
       DW.state.isPlaying = false;
-      // Игнорируем автоматическую паузу в самом конце видео
       if (video.ended) return;
-      if (!isProgrammatic()) {
-        handlers.onPause(video.currentTime || 0);
-      }
+      if (!isProgrammatic()) handlers.onPause(video.currentTime || 0);
     });
 
     video.addEventListener('seeked', function () {
-      DW.state.currentTime = video.currentTime || 0;
-      if (!isProgrammatic()) {
-        handlers.onSeek(video.currentTime || 0, !video.paused);
+      const cur = video.currentTime || 0;
+      DW.state.currentTime = cur;
+      const matchesPending =
+        pendingProgrammaticSeekTarget !== null &&
+        Date.now() < pendingProgrammaticSeekUntil &&
+        Math.abs(cur - pendingProgrammaticSeekTarget) < 2.5;
+      if (matchesPending) {
+        pendingProgrammaticSeekTarget = null;
+        pendingProgrammaticSeekUntil = 0;
+        return;
       }
+      if (!isProgrammatic()) handlers.onSeek(cur, !video.paused);
     });
 
     video.addEventListener('waiting', function () {
-      if (!video.paused && !video.ended) {
-        scheduleLocalBuffering(true);
-      }
+      if (!video.paused && !video.ended) scheduleLocalBuffering(true);
     });
 
     video.addEventListener('stalled', function () {
-      if (!video.paused && !video.ended) {
-        scheduleLocalBuffering(true);
-      }
+      if (!video.paused && !video.ended) scheduleLocalBuffering(true);
     });
 
     video.addEventListener('playing', function () {
@@ -775,7 +1417,19 @@
     });
 
     video.addEventListener('loadedmetadata', function () {
-      DW.state.duration = Number(video.duration) || 0;
+      const dur = Number(video.duration) || 0;
+      DW.state.duration = dur;
+      if (pendingInitialSeek !== null && isFinite(pendingInitialSeek)) {
+        const target = dur > 1 ? Math.min(pendingInitialSeek, Math.max(0, dur - 0.5)) : pendingInitialSeek;
+        pendingInitialSeek = null;
+        runProgrammatic(function () {
+          pendingProgrammaticSeekTarget = target;
+          pendingProgrammaticSeekUntil = Date.now() + 3000;
+          try {
+            video.currentTime = target;
+          } catch (_) {}
+        }, 1400);
+      }
     });
 
     video.addEventListener('timeupdate', function () {
@@ -796,7 +1450,7 @@
     video.addEventListener('error', function () {
       if (!DW.state.videoUrl) return;
       scheduleLocalBuffering(false);
-      DW.utils.toast('Не удалось воспроизвести видеофайл по этой ссылке', 'error');
+      DW.utils.toast('Видео не загрузилось — попробуйте другой плеер или файл', 'error');
     });
   }
 
@@ -816,16 +1470,25 @@
         handlers.onTimerReset();
       });
     }
+    if (els.extOpenLink) {
+      els.extOpenLink.addEventListener('click', function (event) {
+        if (els.extOpenLink.dataset.localTrigger === 'true') {
+          event.preventDefault();
+          if (els.localFileInput) els.localFileInput.click();
+        }
+      });
+    }
   }
 
   // ------------------------------------------------------------------------
-  // 6. Публичный API модуля DW.player
+  // 7. Публичный API DW.player
   // ------------------------------------------------------------------------
   DW.player = {
     init: function () {
       cacheDom();
       bindNativeVideoEvents();
       bindTimerButtons();
+      bindKodikListener();
     },
 
     setHandlers: function (map) {
@@ -833,41 +1496,92 @@
     },
 
     parseUrl: parseUrl,
+    resolveUrl: resolveUrl,
+    resolveViaClientProxy: resolveViaClientProxy,
+    abortResolve: abortResolve,
 
-    load: function (rawUrl, customTitle) {
-      const desc = parseUrl(rawUrl, customTitle);
-      if (!desc) {
-        DW.utils.toast('Некорректная ссылка на видео', 'error');
-        return null;
-      }
+    loadResolved: function (rawUrl, title, sources, activeIndex) {
+      const list = Array.isArray(sources) ? sources : [];
+      const safeIdx = Math.max(0, Math.min(list.length - 1, Number(activeIndex) || 0));
+      const active = list[safeIdx] || {
+        type: 'empty',
+        url: '',
+        badge: 'Ожидание',
+        label: 'Ожидание'
+      };
 
-      destroyActivePlayer();
-      currentDescriptor = desc;
+      destroyActivePlayer(false);
 
-      DW.state.playerType = desc.type;
-      DW.state.videoUrl = desc.rawUrl;
-      DW.state.videoTitle = desc.title;
+      currentDescriptor = active;
+      DW.state.sources = list;
+      DW.state.activeSourceIndex = safeIdx;
+      DW.state.playerType = active.type;
+      DW.state.videoUrl = rawUrl || '';
+      DW.state.videoTitle = title || active.label || 'Видео';
       DW.state.isPlaying = false;
       DW.state.currentTime = 0;
       DW.state.duration = 0;
       DW.state.playbackRate = 1.0;
 
-      if (els.typeBadge) els.typeBadge.textContent = desc.badge;
-      if (els.nowPlayingTitle) els.nowPlayingTitle.textContent = desc.title;
+      if (els.typeBadge) els.typeBadge.textContent = active.badge || 'Видео';
+      if (els.nowPlayingTitle) els.nowPlayingTitle.textContent = DW.state.videoTitle;
 
-      if (desc.type === 'empty') {
+      renderSourceBar(list, safeIdx);
+
+      if (active.type === 'empty') {
         if (els.empty) els.empty.classList.remove('hidden');
-      } else if (desc.type === 'native' || desc.type === 'hls') {
-        initNativeOrHls(desc);
-      } else if (desc.type === 'vk') {
-        initVkPlayer(desc);
-      } else if (desc.type === 'iframe') {
-        initIframePlayer(desc);
-      } else if (desc.type === 'external') {
-        initExternalCard(desc);
+      } else if (active.type === 'native' || active.type === 'hls') {
+        initNativeOrHls(active.url, active.type === 'hls');
+      } else if (active.type === 'vk') {
+        initVkPlayer(active.url);
+      } else if (active.type === 'iframe') {
+        initIframePlayer(active.url);
+      } else if (active.type === 'local-wait') {
+        initExternalCard(rawUrl, DW.state.videoTitle, true);
+      } else {
+        initExternalCard(rawUrl, DW.state.videoTitle, false);
       }
 
-      return desc;
+      return active;
+    },
+
+    loadLocalFile: function (file) {
+      if (!file) return null;
+      destroyActivePlayer(false);
+
+      localObjectUrl = URL.createObjectURL(file);
+      localFileName = file.name || 'video.mp4';
+
+      currentDescriptor = {
+        type: 'native',
+        url: localObjectUrl,
+        badge: 'Локальный файл',
+        label: localFileName
+      };
+
+      DW.state.sources = [];
+      DW.state.activeSourceIndex = 0;
+      DW.state.playerType = 'native';
+      DW.state.videoUrl = 'local://' + localFileName;
+      DW.state.videoTitle = '📁 ' + localFileName;
+      DW.state.isPlaying = false;
+      DW.state.currentTime = 0;
+      DW.state.playbackRate = 1.0;
+
+      if (els.typeBadge) els.typeBadge.textContent = 'Файл с устройства';
+      if (els.nowPlayingTitle) els.nowPlayingTitle.textContent = DW.state.videoTitle;
+
+      renderSourceBar([], 0);
+      initNativeOrHls(localObjectUrl, false);
+
+      return {
+        rawUrl: DW.state.videoUrl,
+        title: DW.state.videoTitle
+      };
+    },
+
+    hasLocalFile: function () {
+      return Boolean(localObjectUrl && DW.state.playerType === 'native');
     },
 
     play: function (asProgrammatic) {
@@ -878,7 +1592,7 @@
           const p = els.video.play();
           if (p && typeof p.catch === 'function') {
             p.catch(function () {
-              DW.utils.toast('Нажмите на плеер, чтобы разрешить звук/воспроизведение');
+              DW.utils.toast('Нажмите на видео, чтобы разрешить воспроизведение');
             });
           }
         } else if (type === 'vk') {
@@ -889,11 +1603,26 @@
           } else {
             vkPendingCommand = Object.assign({}, vkPendingCommand, { play: true });
           }
-        } else if (type === 'iframe' || type === 'external') {
+        } else if (type === 'iframe' && kodikActive) {
+          if (!kodikLoaded) {
+            kodikPendingCommand = Object.assign({}, kodikPendingCommand, { play: true });
+          } else {
+            kodikIsPlaying = true;
+            sendKodikCommand({ method: 'play' });
+            if (!kodikStarted && !kodikAutoplayHintShown) {
+              setTimeout(function () {
+                if (DW.state.playerType === 'iframe' && kodikActive && !kodikStarted && !kodikAutoplayHintShown) {
+                  kodikAutoplayHintShown = true;
+                  DW.utils.toast('Нажмите ▶ в плеере Kodik — дальше синхро пойдёт само');
+                }
+              }, 1600);
+            }
+          }
+        } else if (type === 'iframe' || type === 'external' || type === 'local-wait') {
           setTimerState(true, getTimerCurrentSeconds());
         }
       };
-      return asProgrammatic ? runProgrammatic(exec) : exec();
+      return asProgrammatic ? runProgrammatic(exec, 1300) : exec();
     },
 
     pause: function (asProgrammatic) {
@@ -909,22 +1638,38 @@
           } else {
             vkPendingCommand = Object.assign({}, vkPendingCommand, { play: false });
           }
-        } else if (type === 'iframe' || type === 'external') {
+        } else if (type === 'iframe' && kodikActive) {
+          if (!kodikLoaded) {
+            kodikPendingCommand = Object.assign({}, kodikPendingCommand, { play: false });
+          } else {
+            kodikIsPlaying = false;
+            sendKodikCommand({ method: 'pause' });
+          }
+        } else if (type === 'iframe' || type === 'external' || type === 'local-wait') {
           setTimerState(false, getTimerCurrentSeconds());
         }
       };
-      return asProgrammatic ? runProgrammatic(exec) : exec();
+      return asProgrammatic ? runProgrammatic(exec, 1300) : exec();
     },
 
     seek: function (seconds, asProgrammatic) {
       const target = Math.max(0, Number(seconds) || 0);
       const exec = function () {
+        if (asProgrammatic) {
+          pendingProgrammaticSeekTarget = target;
+          pendingProgrammaticSeekUntil = Date.now() + 3000;
+        }
         const type = DW.state.playerType;
         if (type === 'native' || type === 'hls') {
           if (els.video && isFinite(target)) {
-            try {
-              els.video.currentTime = target;
-            } catch (_) {}
+            if (els.video.readyState < 1) {
+              pendingInitialSeek = target;
+            } else {
+              pendingInitialSeek = null;
+              try {
+                els.video.currentTime = target;
+              } catch (_) {}
+            }
           }
         } else if (type === 'vk') {
           vkCurrentTime = target;
@@ -935,12 +1680,19 @@
           } else {
             vkPendingCommand = Object.assign({}, vkPendingCommand, { seek: target });
           }
-        } else if (type === 'iframe' || type === 'external') {
+        } else if (type === 'iframe' && kodikActive) {
+          kodikCurrentTime = target;
+          if (!kodikLoaded) {
+            kodikPendingCommand = Object.assign({}, kodikPendingCommand, { seek: target });
+          } else {
+            sendKodikCommand({ method: 'seek', seconds: Math.floor(target) });
+          }
+        } else if (type === 'iframe' || type === 'external' || type === 'local-wait') {
           setTimerState(timerState.isPlaying, target);
         }
         DW.state.currentTime = target;
       };
-      return asProgrammatic ? runProgrammatic(exec) : exec();
+      return asProgrammatic ? runProgrammatic(exec, 1400) : exec();
     },
 
     setTimerState: setTimerState,
@@ -967,10 +1719,9 @@
       if ((type === 'native' || type === 'hls') && els.video) {
         return Number(els.video.currentTime) || 0;
       }
-      if (type === 'vk') {
-        return Number(vkCurrentTime) || 0;
-      }
-      if (type === 'iframe' || type === 'external') {
+      if (type === 'vk') return Number(vkCurrentTime) || 0;
+      if (type === 'iframe' && kodikActive) return Number(kodikCurrentTime) || 0;
+      if (type === 'iframe' || type === 'external' || type === 'local-wait') {
         return getTimerCurrentSeconds();
       }
       return 0;
@@ -981,9 +1732,8 @@
       if ((type === 'native' || type === 'hls') && els.video) {
         return Number(els.video.duration) || 0;
       }
-      if (type === 'vk') {
-        return Number(vkDuration) || 0;
-      }
+      if (type === 'vk') return Number(vkDuration) || 0;
+      if (type === 'iframe' && kodikActive) return Number(kodikDuration) || 0;
       return 0;
     },
 
@@ -992,25 +1742,38 @@
       if ((type === 'native' || type === 'hls') && els.video) {
         return !els.video.paused && !els.video.ended;
       }
-      if (type === 'vk') {
-        return vkIsPlaying;
-      }
-      if (type === 'iframe' || type === 'external') {
+      if (type === 'vk') return vkIsPlaying;
+      if (type === 'iframe' && kodikActive) return kodikIsPlaying;
+      if (type === 'iframe' || type === 'external' || type === 'local-wait') {
         return timerState.isPlaying;
       }
       return false;
     },
 
     supportsRate: function () {
-      return Boolean(currentDescriptor && currentDescriptor.supportsRate);
+      return DW.state.playerType === 'native' || DW.state.playerType === 'hls';
     },
 
     isControllable: function () {
-      return Boolean(currentDescriptor && currentDescriptor.canControl);
+      const t = DW.state.playerType;
+      return t === 'native' || t === 'hls' || t === 'vk' || (t === 'iframe' && kodikActive);
     },
 
     isTimerMode: function () {
-      return DW.state.playerType === 'iframe' || DW.state.playerType === 'external';
+      const t = DW.state.playerType;
+      return (t === 'iframe' && !kodikActive) || t === 'external' || t === 'local-wait';
+    },
+
+    isReadyForDrift: function () {
+      const t = DW.state.playerType;
+      if (t === 'native' || t === 'hls') {
+        return Boolean(els.video && els.video.readyState >= 3 && !els.video.seeking);
+      }
+      if (t === 'vk') return Boolean(vkPlayer && vkReady);
+      if (t === 'iframe' && kodikActive) {
+        return Boolean(kodikConfirmed && kodikStarted && !kodikInAd);
+      }
+      return false;
     }
   };
 })();
