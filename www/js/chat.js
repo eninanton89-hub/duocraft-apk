@@ -10,6 +10,14 @@
   const MAX_MESSAGES = 120;
   const TYPING_STOP_MS = 3200;
   const REACTION_COOLDOWN_MS = 180;
+  const QUICK_REACTIONS_PREFIX = 'duowatch_quick_reactions_v1_';
+  const DEFAULT_QUICK_REACTIONS = ['❤️', '🔥', '😂', '😱', '🐾'];
+  const EMOJI_CATALOG = [
+    '❤️', '🔥', '😂', '😱', '🐾', '😍', '🥺',
+    '😭', '💀', '🤯', '🤬', '👏', '🎉', '💯',
+    '✨', '💖', '🫶', '🥰', '😎', '🤡', '👀',
+    '🍿', '⚡', '💋', '😈', '🙈', '🫡', '👍'
+  ];
 
   let els = {};
   let messagesUnsub = null;
@@ -18,12 +26,15 @@
 
   let renderedMessageIds = new Set();
   let handledReactionIds = new Set();
+  let quickReactions = DEFAULT_QUICK_REACTIONS.slice();
   let typingClearTimer = null;
   let isCurrentlyTyping = false;
   let lastReactionSentAt = 0;
 
   function cacheDom() {
     els = {
+      stageWrap: document.getElementById('dw-stage-wrap'),
+      fsChatLayer: document.getElementById('dw-fs-chat-layer'),
       chatMessages: document.getElementById('dw-chat-messages'),
       chatForm: document.getElementById('dw-chat-form'),
       chatInput: document.getElementById('dw-chat-input'),
@@ -32,6 +43,10 @@
       landscapeUnread: document.getElementById('dw-landscape-unread'),
 
       reactionsBar: document.getElementById('dw-reactions-bar'),
+      reactionsSlots: document.getElementById('dw-reactions-slots'),
+      btnReactPicker: document.getElementById('dw-btn-react-picker'),
+      reactPicker: document.getElementById('dw-react-picker'),
+      reactPickerGrid: document.getElementById('dw-react-picker-grid'),
       reactionsLayer: document.getElementById('dw-reactions-layer'),
 
       playlistForm: document.getElementById('dw-playlist-form'),
@@ -280,6 +295,126 @@
     }, 1950);
   }
 
+  function isFullscreenChatActive() {
+    const isFs = Boolean(
+      (els.stageWrap && els.stageWrap.classList.contains('is-fullscreen')) ||
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      (window.matchMedia && window.matchMedia('(max-height: 520px) and (orientation: landscape)').matches)
+    );
+    if (!isFs) return false;
+    return !document.body.classList.contains('dw-landscape-chat-open');
+  }
+
+  function spawnFullscreenChatBubble(data) {
+    if (!els.fsChatLayer || !data || data.type === 'system') return;
+    const rawText = String(data.text || '').trim();
+    if (!rawText) return;
+
+    const isSelf = data.senderId === DW.state.profileId;
+    const senderProfile = DW.PROFILES[data.senderId];
+    const senderLabel = senderProfile
+      ? senderProfile.name + ' ' + senderProfile.emoji
+      : String(data.senderName || 'Участник');
+
+    const item = document.createElement('div');
+    item.className = 'dw-fs-chat-item' + (isSelf ? ' dw-fs-chat-item--self' : '');
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'dw-fs-chat-item__name';
+    nameEl.textContent = senderLabel;
+
+    const textEl = document.createElement('div');
+    textEl.className = 'dw-fs-chat-item__text';
+    textEl.textContent = rawText.length > 150 ? rawText.slice(0, 147) + '…' : rawText;
+
+    item.appendChild(nameEl);
+    item.appendChild(textEl);
+    els.fsChatLayer.appendChild(item);
+
+    while (els.fsChatLayer.children.length > 4) {
+      els.fsChatLayer.removeChild(els.fsChatLayer.firstChild);
+    }
+
+    setTimeout(function () {
+      item.classList.add('is-leaving');
+      setTimeout(function () {
+        if (item.parentNode) item.parentNode.removeChild(item);
+      }, 300);
+    }, 4500);
+  }
+
+  function renderQuickReactions() {
+    if (!els.reactionsSlots) return;
+    const frag = document.createDocumentFragment();
+    quickReactions.slice(0, 5).forEach(function (emoji) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dw-react-btn';
+      btn.dataset.reaction = emoji;
+      btn.setAttribute('aria-label', 'Реакция ' + emoji);
+      btn.textContent = emoji;
+      frag.appendChild(btn);
+    });
+    els.reactionsSlots.innerHTML = '';
+    els.reactionsSlots.appendChild(frag);
+  }
+
+  function renderReactionPickerGrid() {
+    if (!els.reactPickerGrid) return;
+    const frag = document.createDocumentFragment();
+    EMOJI_CATALOG.forEach(function (emoji) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dw-react-picker__item';
+      btn.dataset.pickReaction = emoji;
+      btn.setAttribute('aria-label', 'Выбрать ' + emoji);
+      btn.textContent = emoji;
+      frag.appendChild(btn);
+    });
+    els.reactPickerGrid.innerHTML = '';
+    els.reactPickerGrid.appendChild(frag);
+  }
+
+  function loadProfileReactions(profileId) {
+    const pid = profileId || DW.state.profileId || 'anton';
+    let list = DEFAULT_QUICK_REACTIONS.slice();
+    try {
+      const raw = localStorage.getItem(QUICK_REACTIONS_PREFIX + pid);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length === 5) {
+          list = parsed.map(String);
+        }
+      }
+    } catch (_) {}
+    quickReactions = list;
+    renderQuickReactions();
+  }
+
+  function saveProfileReactions(profileId) {
+    const pid = profileId || DW.state.profileId || 'anton';
+    try {
+      localStorage.setItem(QUICK_REACTIONS_PREFIX + pid, JSON.stringify(quickReactions.slice(0, 5)));
+    } catch (_) {}
+  }
+
+  function promoteQuickReaction(emoji) {
+    if (!emoji) return;
+    if (quickReactions.indexOf(emoji) === -1) {
+      quickReactions = [emoji].concat(quickReactions).slice(0, 5);
+      saveProfileReactions();
+      renderQuickReactions();
+    }
+  }
+
+  function setReactPickerOpen(open) {
+    if (!els.reactPicker || !els.btnReactPicker) return;
+    const next = Boolean(open);
+    els.reactPicker.classList.toggle('hidden', !next);
+    els.btnReactPicker.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+
   function sendReaction(emoji) {
     const now = Date.now();
     if (now - lastReactionSentAt < REACTION_COOLDOWN_MS) return;
@@ -488,8 +623,13 @@
               const data = change.doc.data() || {};
               renderMessageNode(change.doc.id, data);
 
-              if (!initialMessages && data.senderId !== DW.state.profileId) {
-                hasNewPartnerMessage = true;
+              if (!initialMessages) {
+                if (data.senderId !== DW.state.profileId) {
+                  hasNewPartnerMessage = true;
+                }
+                if (isFullscreenChatActive()) {
+                  spawnFullscreenChatBubble(data);
+                }
               }
             }
           });
@@ -557,6 +697,11 @@
           }
         }
       );
+
+    // 4. Центр активности по аниме
+    if (DW.activity && typeof DW.activity.joinRoom === 'function') {
+      DW.activity.joinRoom(roomCode);
+    }
   }
 
   function unsubscribeRoomStreams() {
@@ -572,6 +717,9 @@
     if (playlistUnsub) {
       playlistUnsub();
       playlistUnsub = null;
+    }
+    if (DW.activity && typeof DW.activity.leaveRoom === 'function') {
+      DW.activity.leaveRoom();
     }
   }
 
@@ -628,15 +776,41 @@
       });
     }
 
-    // Панель быстрых летящих реакций
+    // Панель быстрых летящих реакций и Telegram-пикер
     if (els.reactionsBar) {
       els.reactionsBar.addEventListener('click', function (event) {
-        const btn = event.target.closest('.dw-react-btn');
+        const moreBtn = event.target.closest('#dw-btn-react-picker');
+        if (moreBtn) {
+          event.stopPropagation();
+          const isOpen = els.reactPicker && !els.reactPicker.classList.contains('hidden');
+          setReactPickerOpen(!isOpen);
+          return;
+        }
+        const btn = event.target.closest('.dw-react-btn[data-reaction]');
         if (!btn) return;
         const emoji = btn.dataset.reaction;
         if (emoji) sendReaction(emoji);
       });
     }
+
+    if (els.reactPickerGrid) {
+      els.reactPickerGrid.addEventListener('click', function (event) {
+        const item = event.target.closest('[data-pick-reaction]');
+        if (!item) return;
+        const emoji = item.dataset.pickReaction;
+        if (emoji) {
+          promoteQuickReaction(emoji);
+          sendReaction(emoji);
+          setReactPickerOpen(false);
+        }
+      });
+    }
+
+    document.addEventListener('click', function (event) {
+      if (!els.reactPicker || els.reactPicker.classList.contains('hidden')) return;
+      if (event.target.closest('.dw-reactions-wrap')) return;
+      setReactPickerOpen(false);
+    });
 
     // Форма добавления новой серии в очередь
     if (els.playlistForm) {
@@ -689,7 +863,12 @@
   DW.chat = {
     init: function () {
       cacheDom();
+      renderReactionPickerGrid();
+      renderQuickReactions();
       bindEvents();
+      if (DW.activity && typeof DW.activity.init === 'function') {
+        DW.activity.init();
+      }
     },
 
     joinRoom: subscribeRoomStreams,
@@ -698,6 +877,465 @@
     playNextEpisode: playNextEpisode,
     highlightCurrentInPlaylist: highlightCurrentInPlaylist,
     clearUnread: clearUnread,
-    sendReaction: sendReaction
+    sendReaction: sendReaction,
+    loadProfileReactions: loadProfileReactions,
+    closeReactionPicker: function () { setReactPickerOpen(false); }
+  };
+
+  // ========================================================================
+  // ЦЕНТР АКТИВНОСТИ ПО АНИМЕ (Смотрим / Хотим посмотреть / Просмотрено)
+  // ========================================================================
+  let actEls = {};
+  let actUnsub = null;
+  let actActiveSubtab = 'watching';
+  let lastProgressPushAt = 0;
+  let lastProgressPushSec = -1;
+
+  function hashKey(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function makeActivityDocId(animeMeta, url, title) {
+    if (animeMeta && animeMeta.releaseId != null) {
+      return 'ani_' + String(animeMeta.releaseId).replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+    if (url) {
+      return 'url_' + hashKey(url);
+    }
+    return 'pln_' + hashKey(String(title || '').toLowerCase().trim());
+  }
+
+  function cacheActivityDom() {
+    actEls = {
+      subtabs: document.getElementById('dw-act-subtabs'),
+      cntWatching: document.getElementById('dw-act-cnt-watching'),
+      cntPlanned: document.getElementById('dw-act-cnt-planned'),
+      cntWatched: document.getElementById('dw-act-cnt-watched'),
+      addForm: document.getElementById('dw-act-add-form'),
+      titleInput: document.getElementById('dw-act-title'),
+      urlInput: document.getElementById('dw-act-url'),
+      list: document.getElementById('dw-act-list'),
+      empty: document.getElementById('dw-act-empty'),
+      emptyTitle: document.getElementById('dw-act-empty-title'),
+      emptyDesc: document.getElementById('dw-act-empty-desc')
+    };
+  }
+
+  function setActivitySubtab(tab) {
+    const next = tab === 'planned' || tab === 'watched' ? tab : 'watching';
+    actActiveSubtab = next;
+
+    if (actEls.subtabs) {
+      actEls.subtabs.querySelectorAll('[data-act-tab]').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.dataset.actTab === next);
+      });
+    }
+    if (actEls.addForm) {
+      actEls.addForm.classList.toggle('hidden', next !== 'planned');
+    }
+    renderActivityList();
+  }
+
+  function renderActivityList() {
+    const all = Array.isArray(DW.state.activity) ? DW.state.activity : [];
+    const watching = all.filter(function (x) { return x.status === 'watching'; });
+    const planned = all.filter(function (x) { return x.status === 'planned'; });
+    const watched = all.filter(function (x) { return x.status === 'watched'; });
+
+    if (actEls.cntWatching) actEls.cntWatching.textContent = String(watching.length);
+    if (actEls.cntPlanned) actEls.cntPlanned.textContent = String(planned.length);
+    if (actEls.cntWatched) actEls.cntWatched.textContent = String(watched.length);
+
+    if (!actEls.list || !actEls.empty) return;
+
+    const currentItems =
+      actActiveSubtab === 'planned'
+        ? planned
+        : (actActiveSubtab === 'watched' ? watched : watching);
+
+    if (!currentItems.length) {
+      actEls.list.innerHTML = '';
+      actEls.empty.classList.remove('hidden');
+      if (actEls.emptyTitle && actEls.emptyDesc) {
+        if (actActiveSubtab === 'planned') {
+          actEls.emptyTitle.textContent = 'Список желаний пуст';
+          actEls.emptyDesc.textContent = 'Добавьте аниме кнопкой «+ Хотим» в каталоге 🍿 или впишите вручную выше.';
+        } else if (actActiveSubtab === 'watched') {
+          actEls.emptyTitle.textContent = 'Просмотренного пока нет';
+          actEls.emptyDesc.textContent = 'Досмотренные серии попадают сюда сами, или отмечайте их галочкой ✓.';
+        } else {
+          actEls.emptyTitle.textContent = 'Пока ничего не смотрим';
+          actEls.emptyDesc.textContent = 'Запустите любое видео или аниме — серия и таймкод сохранятся автоматически.';
+        }
+      }
+      return;
+    }
+
+    actEls.empty.classList.add('hidden');
+    const frag = document.createDocumentFragment();
+
+    currentItems.forEach(function (item) {
+      const card = document.createElement('div');
+      card.className = 'dw-act-card';
+      card.dataset.actId = item.id;
+
+      const timeSec = Math.max(0, Number(item.currentTime) || 0);
+      const durSec = Math.max(0, Number(item.duration) || 0);
+      const pct = durSec > 10 ? Math.min(100, Math.round((timeSec / durSec) * 100)) : 0;
+
+      const metaParts = [];
+      if (item.episodeLabel) metaParts.push(item.episodeLabel);
+      if (item.status === 'watching' && timeSec > 0) {
+        metaParts.push('Остановка: ' + DW.utils.formatTime(timeSec) + (durSec > 0 ? ' / ' + DW.utils.formatTime(durSec) : ''));
+      } else if (item.status === 'planned' && item.url) {
+        metaParts.push(item.url);
+      } else if (item.status === 'watched') {
+        metaParts.push('Просмотрено');
+      }
+
+      const canPlay = Boolean(
+        (Array.isArray(item.sources) && item.sources.length) ||
+        item.url ||
+        (item.animeMeta && item.animeMeta.releaseId != null)
+      );
+
+      const playLabel =
+        item.status === 'watching' && timeSec > 3
+          ? 'Продолжить ▶ ' + DW.utils.formatTime(timeSec)
+          : (item.status === 'watched' ? 'Пересмотреть ▶' : 'Смотреть ▶');
+
+      const checkLabel = item.status === 'watched' ? '↩' : '✓';
+      const checkTitle = item.status === 'watched' ? 'Вернуть из просмотренного' : 'Отметить просмотренным';
+
+      card.innerHTML =
+        '<div class="dw-act-card__top">' +
+        '<div class="dw-act-card__info">' +
+        '<div class="dw-act-card__title">' + DW.utils.escapeHtml(item.title || item.videoTitle || 'Без названия') + '</div>' +
+        '<div class="dw-act-card__meta">' + DW.utils.escapeHtml(metaParts.join(' · ') || 'В списке комнаты') + '</div>' +
+        '</div>' +
+        '</div>' +
+        (pct > 0 && item.status === 'watching'
+          ? '<div class="dw-act-progress"><div class="dw-act-progress__fill" style="width:' + pct + '%"></div></div>'
+          : '') +
+        '<div class="dw-act-card__actions">' +
+        (canPlay
+          ? '<button type="button" class="dw-btn dw-btn--primary dw-btn--sm dw-iri-bg" data-act-action="play">' + DW.utils.escapeHtml(playLabel) + '</button>'
+          : '<button type="button" class="dw-btn dw-btn--secondary dw-btn--sm" data-act-action="search" style="flex:1;">Найти в 🍿</button>') +
+        '<button type="button" class="dw-pl-btn dw-pl-btn--check" data-act-action="toggle-watched" title="' + checkTitle + '" aria-label="' + checkTitle + '">' + checkLabel + '</button>' +
+        '<button type="button" class="dw-pl-btn dw-pl-btn--del" data-act-action="delete" title="Удалить" aria-label="Удалить">✕</button>' +
+        '</div>';
+
+      frag.appendChild(card);
+    });
+
+    actEls.list.innerHTML = '';
+    actEls.list.appendChild(frag);
+  }
+
+  function playActivityItem(item) {
+    if (!item) return;
+    const resumeTime = item.status === 'watching' ? Math.max(0, Number(item.currentTime) || 0) : 0;
+
+    if (Array.isArray(item.sources) && item.sources.length && item.url) {
+      DW.sync.loadDirectSources(item.url, item.videoTitle || item.title, item.sources, {
+        startTime: resumeTime,
+        autoPlay: true,
+        animeMeta: item.animeMeta || null
+      });
+      return;
+    }
+
+    if (item.animeMeta && item.animeMeta.releaseId != null) {
+      if (DW.main && typeof DW.main.playAniLibertyRelease === 'function') {
+        DW.main.playAniLibertyRelease(
+          item.animeMeta.releaseId,
+          item.animeMeta.releaseTitle || item.title,
+          item.animeMeta.epOrdinal || 1,
+          resumeTime,
+          true
+        );
+      }
+      return;
+    }
+
+    if (item.url) {
+      DW.sync.loadVideo(item.url, item.videoTitle || item.title, {
+        startTime: resumeTime,
+        autoPlay: true
+      });
+    }
+  }
+
+  function bindActivityEvents() {
+    if (actEls.subtabs) {
+      actEls.subtabs.addEventListener('click', function (event) {
+        const btn = event.target.closest('[data-act-tab]');
+        if (!btn) return;
+        setActivitySubtab(btn.dataset.actTab);
+      });
+    }
+
+    if (actEls.addForm) {
+      actEls.addForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        const title = actEls.titleInput ? actEls.titleInput.value.trim() : '';
+        const rawUrl = actEls.urlInput ? actEls.urlInput.value.trim() : '';
+        if (!title && !rawUrl) {
+          DW.utils.toast('Введите название или ссылку', 'error');
+          return;
+        }
+        let cleanUrl = '';
+        let autoTitle = title;
+        if (rawUrl) {
+          const parsed = DW.player.parseUrl(rawUrl, title);
+          if (!parsed || parsed.type === 'empty') {
+            DW.utils.toast('Некорректная ссылка', 'error');
+            return;
+          }
+          cleanUrl = parsed.rawUrl;
+          if (!autoTitle) autoTitle = parsed.title;
+        }
+        DW.activity.addPlanned({ title: autoTitle, url: cleanUrl });
+        if (actEls.titleInput) actEls.titleInput.value = '';
+        if (actEls.urlInput) actEls.urlInput.value = '';
+      });
+    }
+
+    if (actEls.list) {
+      actEls.list.addEventListener('click', function (event) {
+        const btn = event.target.closest('[data-act-action]');
+        if (!btn) return;
+        const card = btn.closest('.dw-act-card');
+        if (!card) return;
+        const id = card.dataset.actId;
+        const item = (DW.state.activity || []).find(function (x) { return x.id === id; });
+        if (!item) return;
+
+        const action = btn.dataset.actAction;
+        if (action === 'play') {
+          playActivityItem(item);
+        } else if (action === 'search') {
+          if (DW.main && typeof DW.main.openAnimeSearch === 'function') {
+            DW.main.openAnimeSearch(item.title || '');
+          }
+        } else if (action === 'toggle-watched') {
+          const nextStatus =
+            item.status === 'watched'
+              ? (item.url || (item.currentTime && item.currentTime > 0) ? 'watching' : 'planned')
+              : 'watched';
+          DW.activity.setStatus(item.id, nextStatus);
+        } else if (action === 'delete') {
+          DW.activity.remove(item.id);
+        }
+      });
+    }
+  }
+
+  DW.activity = {
+    init: function () {
+      cacheActivityDom();
+      bindActivityEvents();
+      setActivitySubtab('watching');
+    },
+
+    joinRoom: function (roomCode) {
+      DW.activity.leaveRoom();
+      const roomRef = DW.getRoomRef(roomCode);
+      if (!roomRef) return;
+
+      actUnsub = roomRef
+        .collection('activity')
+        .orderBy('updatedAtMs', 'desc')
+        .limit(80)
+        .onSnapshot(
+          function (snapshot) {
+            DW.state.activity = snapshot.docs.map(function (doc) {
+              return Object.assign({ id: doc.id }, doc.data() || {});
+            });
+            renderActivityList();
+          },
+          function () {}
+        );
+    },
+
+    leaveRoom: function () {
+      if (actUnsub) {
+        actUnsub();
+        actUnsub = null;
+      }
+      DW.state.activity = [];
+      renderActivityList();
+    },
+
+    trackStart: function (info) {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !DW.state.joined || !info) return;
+      const url = String(info.rawUrl || '').trim();
+      if (!url || url.startsWith('local://')) return;
+
+      const animeMeta = info.animeMeta || null;
+      const docId = makeActivityDocId(animeMeta, url, info.title);
+      const displayTitle = (animeMeta && animeMeta.releaseTitle) || info.title || 'Видео';
+      const epLabel = animeMeta && animeMeta.epOrdinal != null ? 'Серия ' + animeMeta.epOrdinal : '';
+      const startTime = Math.max(0, Number(info.startTime) || 0);
+
+      lastProgressPushAt = Date.now();
+      lastProgressPushSec = startTime;
+
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .set(
+          {
+            title: String(displayTitle).slice(0, 140),
+            videoTitle: String(info.title || displayTitle).slice(0, 160),
+            episodeLabel: epLabel,
+            url: url,
+            sources: Array.isArray(info.sources) ? info.sources.slice(0, 6) : [],
+            animeMeta: animeMeta,
+            currentTime: startTime,
+            duration: Number(DW.state.duration) || 0,
+            status: 'watching',
+            updatedAtMs: Date.now(),
+            updatedBy: DW.state.profileId || 'anton'
+          },
+          { merge: true }
+        )
+        .catch(function () {});
+    },
+
+    trackProgress: function (timeSec, durSec, force) {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !DW.state.joined) return;
+      const url = String(DW.state.videoUrl || '').trim();
+      if (!url || url.startsWith('local://')) return;
+
+      const t = Math.max(0, Math.floor(Number(timeSec) || 0));
+      const d = Math.max(0, Math.floor(Number(durSec) || 0));
+      const now = Date.now();
+
+      if (force) {
+        if (now - lastProgressPushAt < 1200) return;
+        if (Math.abs(t - lastProgressPushSec) < 1) return;
+      } else {
+        if (t < 5) return;
+        if (now - lastProgressPushAt < 15000) return;
+        if (Math.abs(t - lastProgressPushSec) < 5) return;
+        if (DW.state.partnerOnline && DW.sync && !DW.sync.isLastController()) return;
+      }
+
+      const docId = makeActivityDocId(DW.state.animeMeta, url, DW.state.videoTitle);
+      lastProgressPushAt = now;
+      lastProgressPushSec = t;
+
+      const patch = {
+        currentTime: t,
+        updatedAtMs: now
+      };
+      if (d > 0) patch.duration = d;
+
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .set(patch, { merge: true })
+        .catch(function () {});
+    },
+
+    markCurrentWatched: function () {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !DW.state.joined) return;
+      const url = String(DW.state.videoUrl || '').trim();
+      if (!url || url.startsWith('local://')) return;
+
+      const docId = makeActivityDocId(DW.state.animeMeta, url, DW.state.videoTitle);
+      const dur = Math.max(0, Math.floor(Number(DW.player.getDuration()) || Number(DW.player.getCurrentTime()) || 0));
+
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .set(
+          {
+            title: String((DW.state.animeMeta && DW.state.animeMeta.releaseTitle) || DW.state.videoTitle || 'Видео').slice(0, 140),
+            videoTitle: String(DW.state.videoTitle || 'Видео').slice(0, 160),
+            episodeLabel:
+              DW.state.animeMeta && DW.state.animeMeta.epOrdinal != null
+                ? 'Серия ' + DW.state.animeMeta.epOrdinal
+                : '',
+            url: url,
+            sources: Array.isArray(DW.state.sources) ? DW.state.sources.slice(0, 6) : [],
+            animeMeta: DW.state.animeMeta || null,
+            currentTime: dur,
+            duration: dur,
+            status: 'watched',
+            updatedAtMs: Date.now()
+          },
+          { merge: true }
+        )
+        .catch(function () {});
+    },
+
+    addPlanned: function (item) {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !DW.state.joined || !item) {
+        DW.utils.toast('Сначала войдите в комнату', 'error');
+        return;
+      }
+      const animeMeta = item.animeMeta || null;
+      const docId = makeActivityDocId(animeMeta, item.url || '', item.title || '');
+      const title = String(item.title || 'Без названия').slice(0, 140);
+
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .set(
+          {
+            title: title,
+            videoTitle: title,
+            episodeLabel: item.episodeLabel || '',
+            url: item.url || '',
+            sources: Array.isArray(item.sources) ? item.sources : [],
+            animeMeta: animeMeta,
+            currentTime: 0,
+            duration: 0,
+            status: 'planned',
+            updatedAtMs: Date.now(),
+            addedBy: DW.state.profileId || 'anton'
+          },
+          { merge: true }
+        )
+        .then(function () {
+          DW.utils.toast('Добавлено в «Хотим посмотреть»: ' + title, 'success');
+        })
+        .catch(function () {});
+    },
+
+    setStatus: function (docId, status) {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !docId) return;
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .set({ status: status, updatedAtMs: Date.now() }, { merge: true })
+        .then(function () {
+          DW.utils.toast(status === 'watched' ? 'Перенесено в «Просмотрено» ✓' : 'Возвращено из «Просмотрено»');
+        })
+        .catch(function () {});
+    },
+
+    remove: function (docId) {
+      const roomRef = DW.getRoomRef();
+      if (!roomRef || !docId) return;
+      roomRef
+        .collection('activity')
+        .doc(docId)
+        .delete()
+        .catch(function () {});
+    }
   };
 })();
