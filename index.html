@@ -4799,7 +4799,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     const lowerPath = (urlObj.pathname || '').toLowerCase();
     const host = (urlObj.hostname || '').toLowerCase().replace(/^www\./, '');
 
-    // 1. VK Видео (с hash — сразу в плеер; без hash — через Worker/Peer-Relay за hash + запасной прямой VK)
+    // 1. VK Видео
     const vkInfo = parseVkDirect(normalized, urlObj);
     if (vkInfo) {
       vkInfo.title = customTitle || vkInfo.title;
@@ -4846,7 +4846,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       return ytRt;
     }
 
-    // 5. Прямая ссылка на Kodik / зеркало — прогоняем через Worker, чтобы вытащить чистый .m3u8 без рекламы
+    // 5. Прямая ссылка на Kodik / зеркало -> через Worker за .m3u8 без рекламы
     if (isLikelyKodikUrl(normalized)) {
       return {
         type: 'iframe',
@@ -4881,7 +4881,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       };
     }
 
-    // 7. Любая веб-страница сайта -> прогоняем через Cloudflare Worker (/extract)
+    // 7. Любая веб-страница сайта -> через Cloudflare Worker (/extract)
     return {
       type: 'external',
       url: normalized,
@@ -4973,7 +4973,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       return clean;
     }
 
-    // 1. VK embed с hash (из HTML страницы VK или стороннего сайта)
+    // 1. VK embed с hash
     const vkMatch = text.match(/https?:\/\/(?:www\.)?vk(?:video)?\.(?:com|ru)\/video_ext\.php\?[^"'\s<>]+/i);
     if (vkMatch && vkMatch[0]) {
       const vkUrl = addUrl(vkMatch[0]);
@@ -4985,7 +4985,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       }
     }
 
-    // Если сама страница — это VK Видео без hash, вытаскиваем embed_hash из JSON внутри страницы
     if (fallbackParsed && fallbackParsed.type === 'vk' && !sources.length) {
       const embedHashMatch =
         text.match(/"embed_hash"\s*:\s*"([a-z0-9]{10,})"/i) ||
@@ -5005,7 +5004,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       }
     }
 
-    // 2. Прямые .m3u8 / .mp4 (приоритетнее iframe — 100% синхро)
+    // 2. Прямые .m3u8 / .mp4
     const mediaRe = /https?:\/\/[^"'\s<>\\]+\.(?:m3u8|mp4)(?:\?[^"'\s<>\\]*)?/gi;
     let m = null;
     while ((m = mediaRe.exec(text)) !== null) {
@@ -5022,7 +5021,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       });
     }
 
-    // 3. Все iframe (src / data-src)
+    // 3. Все iframe
     const foundIframes = [];
     const iframeRe = /<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi;
     while ((m = iframeRe.exec(text)) !== null) {
@@ -5139,7 +5138,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     const fallbackSource = buildFallbackSource(parsed);
     const parserBase = String(DW.PARSER_URL || '').replace(/\/+$/, '');
 
-    // Если ссылка прямая (mp4/m3u8/youtube/vk с hash/local) или Worker не настроен — отдаём сразу
     if (!parsed.needsExtract || !parserBase) {
       return Promise.resolve({
         rawUrl: parsed.rawUrl,
@@ -5159,7 +5157,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       });
     }
 
-    // Если на этом устройстве workers.dev недавно уже отвалился — не тратим 4.5 секунды впустую
     if (!opts.forceWorker && isWorkerBlocked()) {
       return Promise.resolve({
         failed: true,
@@ -5209,7 +5206,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         const sources = [];
         const seen = new Set();
 
-        // 1. Прямые видео (.m3u8 / .mp4) — храним и прямой URL (для ПК без VPN), и proxyUrl (запасной)
         if (Array.isArray(data.videos)) {
           data.videos.forEach(function (v) {
             if (!v || (!v.url && !v.proxyUrl)) return;
@@ -5234,7 +5230,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
           });
         }
 
-        // 2. VK embed с вытащенным hash
         if (data.vkEmbed && !seen.has(data.vkEmbed)) {
           seen.add(data.vkEmbed);
           sources.push({
@@ -5245,7 +5240,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
           });
         }
 
-        // 3. Встроенные балансеры (как запасные, если есть прямые HLS, или основные, если нет)
         if (Array.isArray(data.iframes)) {
           const cleanIframes = data.iframes
             .filter(function (ifr) {
@@ -5270,7 +5264,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
 
         const resolvedTitle = customTitle || data.title || parsed.title;
 
-        // Если парсер ничего не вытащил, оставляем запасной вариант (VK или прямая Kodik-ссылка)
         if (!sources.length) {
           if (fallbackSource) {
             sources.push(fallbackSource);
@@ -5762,7 +5755,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;';
     iframe.setAttribute('allowfullscreen', '');
     iframe.setAttribute('frameborder', '0');
-    iframe.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
     els.embedMount.appendChild(iframe);
     activeIframeEl = iframe;
 
@@ -6492,9 +6485,8 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
   <script data-file="js/sync.js">
 /* ==========================================================================
    DuoWatch — Zero-Lag Realtime Sync Engine (Firestore)
-   Features: Worker Auto-Resolve Sync, Reliable Peer-Relay (PC <-> Phone),
-             Source Upgrade Sync, Local File Sync, Anti-Ping-Pong,
-             Smart Drift, Auto-Pause Buffering & 3-2-1
+   Features: Worker Auto-Resolve Sync, Source Switcher Sync, Local File Sync,
+             Anti-Ping-Pong (800ms), Smart Drift, Auto-Pause Buffering & 3-2-1
    ========================================================================== */
 
 (function () {
@@ -6516,8 +6508,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
   const DRIFT_TICK_MS = 1200;
   const PRESENCE_INTERVAL_MS = 12000;
   const PARTNER_STALE_MS = 32000;
-  const PEER_RELAY_TIMEOUT_ONLINE_MS = 9000;
-  const PEER_RELAY_TIMEOUT_OFFLINE_MS = 2800;
 
   let roomUnsubscribe = null;
   let driftTimer = null;
@@ -6533,11 +6523,8 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
   let lastHandledCountdownId = null;
   let lastHandledAutoNextCancelAt = 0;
   let lastHandledResolveReqId = null;
-
   let pendingPeerResolveId = null;
   let pendingPeerResolveTimer = null;
-  let pendingPeerFallbackFn = null;
-
   let pausedByPartnerBuffer = false;
   let serverOffsetMs = 0;
   let hasServerOffset = false;
@@ -6581,15 +6568,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     isResolvingVideo = Boolean(busy);
     if (!els.loadBtn) return;
     els.loadBtn.textContent = isResolvingVideo ? 'Поиск...' : 'Смотреть';
-  }
-
-  function clearPendingPeerRelay() {
-    pendingPeerResolveId = null;
-    pendingPeerFallbackFn = null;
-    if (pendingPeerResolveTimer) {
-      clearTimeout(pendingPeerResolveTimer);
-      pendingPeerResolveTimer = null;
-    }
   }
 
   function armEchoLock(ms) {
@@ -6647,15 +6625,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     const elapsedSec = Math.max(0, (getServerNow() - updatedMs) / 1000);
     const rate = Number(state.playbackRate) || 1.0;
     return base + Math.min(elapsedSec, 43200) * rate;
-  }
-
-  function buildSourcesSignature(sources) {
-    if (!Array.isArray(sources) || !sources.length) return '';
-    return sources
-      .map(function (s) {
-        return (s.type || '') + ':' + (s.url || '') + ':' + (s.directUrl || '') + ':' + (s.proxyUrl || '');
-      })
-      .join('|');
   }
 
   function pushRoomPatch(patch) {
@@ -6849,12 +6818,12 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
   function updatePartnerPresenceUI(presence) {
     const profile = DW.getProfile();
     const partnerData = presence && presence[profile.partnerId];
-    const nowServer = getServerNow();
+    const now = Date.now();
 
     let isOnline = false;
     if (partnerData && partnerData.online) {
       const seenMs = toMillis(partnerData.lastSeen, partnerData.lastSeenMs || 0);
-      if (nowServer - seenMs < PARTNER_STALE_MS) isOnline = true;
+      if (now - seenMs < PARTNER_STALE_MS) isOnline = true;
     }
 
     DW.state.partnerOnline = isOnline;
@@ -6868,7 +6837,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
 
     if (els.typingIndicator && els.typingText) {
       const typingAt = (partnerData && Number(partnerData.typingAt)) || 0;
-      const isTyping = Boolean(partnerData && partnerData.typing && Date.now() - typingAt < 6500);
+      const isTyping = Boolean(partnerData && partnerData.typing && now - typingAt < 6500);
       els.typingIndicator.classList.toggle('hidden', !isTyping);
       if (isTyping) {
         els.typingText.textContent = profile.partnerName + ' печатает...';
@@ -6943,7 +6912,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       data.syncEventId || '',
       data.videoUrl || '',
       Number(data.activeSourceIndex) || 0,
-      buildSourcesSignature(data.sources),
       data.isPlaying ? '1' : '0',
       Math.round((Number(data.currentTime) || 0) * 10),
       data.bufferingBy || '',
@@ -6986,60 +6954,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     }
   }
 
-  function replyResolveFailure(reqId, reason) {
-    const roomRef = DW.getRoomRef();
-    if (!roomRef || !reqId) return;
-    roomRef
-      .set(
-        {
-          resolveResponse: {
-            id: reqId,
-            ok: false,
-            error: String(reason || 'Не удалось извлечь видео'),
-            respondedByClient: DW.state.clientId,
-            createdAt: DW.serverTimestamp(),
-            createdAtServerMs: getServerNow()
-          }
-        },
-        { merge: true }
-      )
-      .catch(function () {});
-  }
-
-  function handleIncomingPeerResolveRequest(req, isInitialLoad) {
-    if (!req || !req.id || !req.url) return;
-    if (req.requestedByClient === DW.state.clientId) return;
-    if (req.id === lastHandledResolveReqId) return;
-
-    const reqMs = toMillis(req.createdAt, req.createdAtServerMs || req.createdAtMs || 0);
-    const ageMs = getServerNow() - reqMs;
-    const maxAge = isInitialLoad ? 15000 : 35000;
-    if (ageMs < -15000 || ageMs > maxAge) return;
-
-    lastHandledResolveReqId = req.id;
-
-    // Если на этом устройстве workers.dev тоже в блоке — сразу сообщаем, не заставляем партнёра ждать
-    if (DW.player.isWorkerBlocked && DW.player.isWorkerBlocked()) {
-      replyResolveFailure(req.id, 'На устройстве партнёра workers.dev тоже недоступен');
-      return;
-    }
-
-    DW.player
-      .resolveUrl(req.url, req.title || '', { silent: true, timeoutMs: 8500 })
-      .then(function (res) {
-        if (!res || res.aborted) return;
-        if (res.failed || !res.sources || !res.sources.length) {
-          replyResolveFailure(req.id, res.errorReason || 'Парсер не нашёл видео');
-          return;
-        }
-        const opts = Object.assign({}, req.options || {}, { resolvedForReqId: req.id });
-        DW.sync.loadDirectSources(res.rawUrl, res.title, res.sources, opts);
-      })
-      .catch(function (err) {
-        replyResolveFailure(req.id, (err && err.message) || 'Сбой парсера на телефоне');
-      });
-  }
-
   function applyRemoteSnapshot(doc, isInitialLoad) {
     if (!doc.exists) {
       setSyncDot('synced');
@@ -7049,7 +6963,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
     const data = doc.data() || {};
     const isPendingLocal = doc.metadata && doc.metadata.hasPendingWrites;
 
-    // Калибруем серверное смещение часов ТОЛЬКО по своим свежим подтверждённым записям
+    // Калибруем серверное смещение часов ТОЛЬКО по своим свежим подтверждённым записям (без «старения» от presence)
     if (!isPendingLocal) {
       const myPres = data.presence && DW.state.profileId && data.presence[DW.state.profileId];
       if (
@@ -7091,26 +7005,22 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       }
     }
 
-    // Peer-Relay: ответ от партнёра об ошибке парсера -> сразу запускаем локальный фоллбэк без ожидания
-    const resp = data.resolveResponse;
+    // Peer-Relay: если устройство партнёра не достучалось до workers.dev, разбираем ссылку за него
+    const req = data.resolveRequest;
     if (
       !isInitialLoad &&
-      resp &&
-      resp.id &&
-      resp.id === pendingPeerResolveId &&
-      resp.ok === false &&
-      resp.respondedByClient !== DW.state.clientId
+      req &&
+      req.id &&
+      req.url &&
+      req.requestedByClient !== DW.state.clientId &&
+      req.id !== lastHandledResolveReqId &&
+      Date.now() - (Number(req.createdAtMs) || 0) < 20000
     ) {
-      const fallbackRunner = pendingPeerFallbackFn;
-      clearPendingPeerRelay();
-      if (typeof fallbackRunner === 'function') {
-        fallbackRunner(resp.error);
-      }
-    }
-
-    // Peer-Relay: входящий запрос от партнёра, у которого заблочен workers.dev
-    if (data.resolveRequest) {
-      handleIncomingPeerResolveRequest(data.resolveRequest, isInitialLoad);
+      lastHandledResolveReqId = req.id;
+      DW.player.resolveUrl(req.url, req.title || '', { silent: true, timeoutMs: 8000 }).then(function (res) {
+        if (!res || res.aborted || res.failed || !res.sources || !res.sources.length) return;
+        DW.sync.loadDirectSources(res.rawUrl, res.title, res.sources, req.options || {});
+      });
     }
 
     const partnerIsBuffering = handlePartnerBufferingUI(data.bufferingBy);
@@ -7121,6 +7031,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       return;
     }
 
+    // Игнорируем снапшоты, в которых изменился только presence или индикатор набора текста
     if (!isInitialLoad && playbackSig === lastAppliedPlaybackSig) {
       return;
     }
@@ -7159,18 +7070,15 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       incomingSources &&
       incomingSources.length > 0 &&
       incomingIdx !== (DW.state.activeSourceIndex || 0);
-    const sourcesChanged =
-      incomingSources &&
-      incomingSources.length > 0 &&
-      buildSourcesSignature(incomingSources) !== buildSourcesSignature(DW.state.sources);
-    const matchedPendingPeer = Boolean(
-      pendingPeerResolveId && data.resolvedRequestId && data.resolvedRequestId === pendingPeerResolveId
-    );
 
-    if (urlChanged || sourceIdxChanged || sourcesChanged || matchedPendingPeer) {
-      // Партнёр уже прислал готовые источники — снимаем свой «Поиск...»
+    if (urlChanged || sourceIdxChanged) {
+      // Отменяем собственный зависший «Поиск...», раз партнёр уже запустил видео
       resolveSeq += 1;
-      clearPendingPeerRelay();
+      pendingPeerResolveId = null;
+      if (pendingPeerResolveTimer) {
+        clearTimeout(pendingPeerResolveTimer);
+        pendingPeerResolveTimer = null;
+      }
       if (DW.player && typeof DW.player.abortResolve === 'function') {
         DW.player.abortResolve();
       }
@@ -7192,6 +7100,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         DW.player.loadResolved(incomingUrl, incomingTitle, incomingSources, incomingIdx);
         applyPlaybackState(data, isInitialLoad, partnerIsBuffering);
       } else if (lastResolvingUrl !== incomingUrl) {
+        // Обратная совместимость со старыми записями без sources (без дублей)
         lastResolvingUrl = incomingUrl;
         DW.player.resolveUrl(incomingUrl, incomingTitle).then(function (res) {
           lastResolvingUrl = '';
@@ -7202,60 +7111,14 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         });
       }
 
-      if (!isInitialLoad && (urlChanged || matchedPendingPeer) && data.updatedBy && data.updatedBy !== DW.state.profileId) {
+      if (!isInitialLoad && urlChanged && data.updatedBy && data.updatedBy !== DW.state.profileId) {
         const who = DW.PROFILES[data.updatedBy] ? DW.PROFILES[data.updatedBy].name : 'Партнёр';
-        DW.utils.toast(
-          matchedPendingPeer
-            ? 'Телефон разобрал ссылку · загружено!'
-            : who + ' включил(а): ' + (incomingTitle || 'новое видео'),
-          matchedPendingPeer ? 'success' : undefined
-        );
+        DW.utils.toast(who + ' включил(а): ' + (incomingTitle || 'новое видео'));
       }
       return;
     }
 
     applyPlaybackState(data, isInitialLoad, partnerIsBuffering);
-  }
-
-  function runClientProxyAndFallback(mySeq, rawUrl, customTitle, options, fallbackSource, errorReason) {
-    if (mySeq !== resolveSeq) return Promise.resolve(false);
-
-    return DW.player
-      .resolveViaClientProxy(rawUrl, customTitle)
-      .then(function (proxyRes) {
-        if (mySeq !== resolveSeq) return false;
-        clearPendingPeerRelay();
-
-        if (proxyRes && !proxyRes.failed && proxyRes.sources && proxyRes.sources.length) {
-          setLoadButtonBusy(false);
-          return DW.sync.loadDirectSources(proxyRes.rawUrl, proxyRes.title, proxyRes.sources, options);
-        }
-
-        const fb = fallbackSource || (proxyRes && proxyRes.fallbackSource) || null;
-        if (fb) {
-          setLoadButtonBusy(false);
-          const ok = DW.sync.loadDirectSources(rawUrl, customTitle || fb.label || 'Видео', [fb], options);
-          if (ok) {
-            DW.utils.toast('Открыто напрямую (парсер недоступен)');
-          }
-          return ok;
-        }
-
-        setLoadButtonBusy(false);
-        DW.utils.toast('Парсер: ' + (errorReason || 'не удалось разобрать страницу'), 'error');
-        return false;
-      })
-      .catch(function () {
-        if (mySeq !== resolveSeq) return false;
-        clearPendingPeerRelay();
-        if (fallbackSource) {
-          setLoadButtonBusy(false);
-          return DW.sync.loadDirectSources(rawUrl, customTitle || fallbackSource.label || 'Видео', [fallbackSource], options);
-        }
-        setLoadButtonBusy(false);
-        DW.utils.toast('Парсер: ' + (errorReason || 'не удалось разобрать страницу'), 'error');
-        return false;
-      });
   }
 
   function bindPlayerCallbacks() {
@@ -7319,7 +7182,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
           armEchoLock(1600);
           armGracePeriod(3500);
           DW.player.seek(expected, true);
-          showDriftPill('Плеер синхронизирован', 'ok', 1800);
+          showDriftPill('Kodik синхронизирован', 'ok', 1800);
           return true;
         }
         return false;
@@ -7409,7 +7272,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       lastRemoteState = null;
       lastAppliedPlaybackSig = '';
       lastHandledCountdownId = null;
-      lastHandledResolveReqId = null;
       pausedByPartnerBuffer = false;
       lastCalibratedPresMs = 0;
       lastCalibratedPatchMs = 0;
@@ -7451,7 +7313,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         clearInterval(countdownInterval);
         countdownInterval = null;
       }
-      clearPendingPeerRelay();
       if (DW.player && typeof DW.player.abortResolve === 'function') {
         DW.player.abortResolve();
       }
@@ -7468,14 +7329,18 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
 
     loadVideo: function (rawUrl, customTitle, options) {
       const mySeq = ++resolveSeq;
-      clearPendingPeerRelay();
+      pendingPeerResolveId = null;
+      if (pendingPeerResolveTimer) {
+        clearTimeout(pendingPeerResolveTimer);
+        pendingPeerResolveTimer = null;
+      }
       if (DW.player && typeof DW.player.abortResolve === 'function') {
         DW.player.abortResolve();
       }
       setLoadButtonBusy(true);
 
       return DW.player
-        .resolveUrl(rawUrl, customTitle, { silent: true, timeoutMs: 4800 })
+        .resolveUrl(rawUrl, customTitle, { silent: true, timeoutMs: 6500 })
         .then(function (resolved) {
           if (mySeq !== resolveSeq) return false;
           if (!resolved) {
@@ -7492,29 +7357,14 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
             return DW.sync.loadDirectSources(resolved.rawUrl, resolved.title, resolved.sources, options);
           }
 
+          // Worker недоступен (например, на ПК без VPN): пробуем Peer-Relay через партнёра и клиентский прокси
           const roomRef = DW.getRoomRef();
-          const canSendPeerRelay = Boolean(DW.state.joined && roomRef);
+          const canPeerRelay = Boolean(DW.state.joined && DW.state.partnerOnline && roomRef);
 
-          if (canSendPeerRelay) {
+          if (canPeerRelay) {
             const reqId = 'pr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
             pendingPeerResolveId = reqId;
-            pendingPeerFallbackFn = function (peerErr) {
-              runClientProxyAndFallback(
-                mySeq,
-                resolved.rawUrl,
-                customTitle,
-                options,
-                resolved.fallbackSource,
-                peerErr || resolved.errorReason
-              );
-            };
-
-            DW.utils.toast(
-              DW.state.partnerOnline
-                ? 'Разбираю ссылку через телефон...'
-                : 'Парсер не отвечает — проверяю телефон и прокси...'
-            );
-
+            DW.utils.toast('Парсер на ПК не отвечает — подключаю телефон...');
             roomRef
               .set(
                 {
@@ -7524,46 +7374,41 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
                     title: customTitle || '',
                     options: options || {},
                     requestedByClient: DW.state.clientId,
-                    createdAt: DW.serverTimestamp(),
-                    createdAtServerMs: getServerNow()
+                    createdAtMs: Date.now()
                   }
                 },
                 { merge: true }
               )
               .catch(function () {});
 
-            // Даём телефону приоритет (он умеет вытаскивать чистые .m3u8 через Worker).
-            // Если телефон не ответил за отведённое время — идём в клиентский прокси / прямой фоллбэк.
-            const waitMs = DW.state.partnerOnline
-              ? PEER_RELAY_TIMEOUT_ONLINE_MS
-              : PEER_RELAY_TIMEOUT_OFFLINE_MS;
-
             pendingPeerResolveTimer = setTimeout(function () {
-              if (mySeq !== resolveSeq || pendingPeerResolveId !== reqId) return;
-              const runner = pendingPeerFallbackFn;
-              clearPendingPeerRelay();
-              if (typeof runner === 'function') {
-                runner(resolved.errorReason);
+              if (mySeq === resolveSeq && pendingPeerResolveId === reqId) {
+                pendingPeerResolveId = null;
+                setLoadButtonBusy(false);
               }
-            }, waitMs);
-
-            return true;
+            }, 9000);
           }
 
-          return runClientProxyAndFallback(
-            mySeq,
-            resolved.rawUrl,
-            customTitle,
-            options,
-            resolved.fallbackSource,
-            resolved.errorReason
-          );
+          return DW.player.resolveViaClientProxy(resolved.rawUrl, customTitle).then(function (fallback) {
+            if (mySeq !== resolveSeq) return false;
+            if (fallback && !fallback.failed && fallback.sources && fallback.sources.length) {
+              pendingPeerResolveId = null;
+              if (pendingPeerResolveTimer) {
+                clearTimeout(pendingPeerResolveTimer);
+                pendingPeerResolveTimer = null;
+              }
+              setLoadButtonBusy(false);
+              return DW.sync.loadDirectSources(fallback.rawUrl, fallback.title, fallback.sources, options);
+            }
+            if (!canPeerRelay) {
+              setLoadButtonBusy(false);
+              DW.utils.toast('Парсер: ' + (resolved.errorReason || 'не удалось разобрать страницу'), 'error');
+            }
+            return false;
+          });
         })
         .catch(function () {
-          if (mySeq === resolveSeq) {
-            clearPendingPeerRelay();
-            setLoadButtonBusy(false);
-          }
+          if (mySeq === resolveSeq) setLoadButtonBusy(false);
           return false;
         });
     },
@@ -7574,7 +7419,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       const startTime = Math.max(0, Number(opts.startTime) || 0);
       const autoPlay = Boolean(opts.autoPlay);
       const animeMeta = opts.animeMeta || null;
-      const resolvedForReqId = opts.resolvedForReqId || null;
 
       if (DW.main && typeof DW.main.cancelAutoNextOverlay === 'function') {
         DW.main.cancelAutoNextOverlay(false);
@@ -7603,7 +7447,6 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         sources: sources,
         activeSourceIndex: 0,
         animeMeta: animeMeta,
-        resolvedRequestId: resolvedForReqId,
         isPlaying: autoPlay,
         currentTime: startTime,
         playbackRate: 1.0,
@@ -7620,16 +7463,13 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         });
       }
 
-      const firstType = sources[0] && sources[0].type;
       const count = sources.length;
       DW.utils.toast(
         startTime > 0
           ? 'Продолжаем с ' + DW.utils.formatTime(startTime)
-          : firstType === 'hls' || firstType === 'native'
-            ? 'Прямой поток (' + (sources[0].badge || 'HLS') + ') · синхро 100%'
-            : count > 1
-              ? 'Найдено источников: ' + count + ' · загружено для обоих'
-              : 'Видео загружено для обоих',
+          : (count > 1
+            ? 'Найдено источников: ' + count + ' · загружено для обоих'
+            : 'Видео загружено для обоих'),
         'success'
       );
       return true;
@@ -7653,7 +7493,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
         bufferingBy: null
       });
 
-      DW.utils.toast('Переключено: ' + (list[idx].label || 'Источник ' + (idx + 1)), 'success');
+      DW.utils.toast('Переключено: ' + (list[idx].label || 'Плеер ' + (idx + 1)), 'success');
     },
 
     loadLocalFile: function (file) {
@@ -7669,6 +7509,7 @@ DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
       if (!info) return;
 
       if (alreadyLocalRoom) {
+        // Партнёр уже открыл локальный файл — просто подстраиваемся под текущую позицию комнаты
         DW.utils.toast('Файл загружен · синхронизируемся с комнатой', 'success');
         setTimeout(function () {
           DW.sync.forceSync();
