@@ -749,6 +749,80 @@ button {
   overflow: hidden;
 }
 
+/* Ненавязчивый чат в полноэкранном и альбомном cinema-режиме */
+.dw-fs-chat-layer {
+  position: absolute;
+  left: 14px;
+  bottom: 66px;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(340px, 72vw);
+  pointer-events: none;
+}
+
+.dw-fs-chat-item {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 100%;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: rgba(10, 10, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 12.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: dw-fs-chat-in 0.3s var(--dw-ease-spring) forwards;
+  will-change: transform, opacity;
+}
+
+.dw-fs-chat-item--self {
+  border-color: var(--dw-accent);
+}
+
+.dw-fs-chat-item__name {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--dw-accent);
+  line-height: 1.2;
+}
+
+.dw-fs-chat-item__text {
+  word-break: break-word;
+  color: #f8fafc;
+}
+
+.dw-fs-chat-item.is-leaving {
+  animation: dw-fs-chat-out 0.28s var(--dw-ease-out) forwards;
+}
+
+@keyframes dw-fs-chat-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12px, 10px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dw-fs-chat-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
 .dw-flying-reaction {
   position: absolute;
   bottom: 18px;
@@ -1004,14 +1078,26 @@ button {
   transform: scale(0.95) translateZ(0);
 }
 
+.dw-reactions-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 .dw-reactions-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 3px;
   border-radius: var(--dw-radius-pill);
   background: var(--dw-input-bg);
   border: 1px solid var(--dw-border);
+}
+
+.dw-reactions-slots {
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .dw-react-btn {
@@ -1032,6 +1118,68 @@ button {
 
 .dw-react-btn:active {
   transform: scale(0.86) translateZ(0);
+}
+
+.dw-react-btn--more {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--dw-text-secondary);
+  border-left: 1px solid var(--dw-border);
+  border-radius: 0 var(--dw-radius-pill) var(--dw-radius-pill) 0;
+  width: 34px;
+}
+
+.dw-react-btn--more[aria-expanded="true"] {
+  color: var(--dw-accent);
+  background: var(--dw-accent-soft);
+}
+
+.dw-react-picker {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  width: min(296px, calc(100vw - 24px));
+  padding: 10px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: dw-panel-in 0.2s var(--dw-ease-spring);
+}
+
+.dw-react-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dw-text-secondary);
+  padding: 0 2px;
+}
+
+.dw-react-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dw-react-picker__item {
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  transition: transform 0.14s var(--dw-ease-spring), background-color 0.14s ease;
+}
+
+.dw-react-picker__item:hover {
+  background: var(--dw-surface-hover);
+  transform: scale(1.15) translateZ(0);
+}
+
+.dw-react-picker__item:active {
+  transform: scale(0.88) translateZ(0);
 }
 
 /* ==========================================================================
@@ -1058,8 +1206,9 @@ button {
 .dw-tabs {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 3px;
   border-radius: 12px;
   background: var(--dw-input-bg);
@@ -1067,39 +1216,57 @@ button {
 }
 
 .dw-tabs__indicator {
-  position: absolute;
+  position: absolute !important;
   top: 3px;
   bottom: 3px;
   left: 3px;
-  width: calc(50% - 3px);
+  width: calc((100% - 6px) / 3);
   border-radius: 9px;
   background-color: var(--dw-accent);
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0%, 0, 0);
   transition: transform 0.3s var(--dw-ease-spring);
   will-change: transform;
   z-index: 0;
+  pointer-events: none;
 }
 
 .dw-tabs[data-active-tab="playlist"] .dw-tabs__indicator {
   transform: translate3d(100%, 0, 0);
 }
 
+.dw-tabs[data-active-tab="activity"] .dw-tabs__indicator {
+  transform: translate3d(200%, 0, 0);
+}
+
 .dw-tab {
   position: relative;
   z-index: 1;
+  min-width: 0;
+  padding: 0 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: 32px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--dw-text-secondary);
   transition: color 0.2s ease;
 }
 
 .dw-tab.is-active {
   color: var(--dw-accent-contrast);
+}
+
+html:not([data-iridescent="none"]) .dw-tab.is-active {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.dw-tab.is-active .dw-count-pill {
+  background: rgba(0, 0, 0, 0.22);
+  color: inherit;
 }
 
 .dw-badge {
@@ -2044,9 +2211,15 @@ button {
     min-width: 100%;
   }
 
+  .dw-reactions-wrap,
   .dw-reactions-bar {
     width: 100%;
     justify-content: space-between;
+  }
+
+  .dw-reactions-slots {
+    flex: 1;
+    justify-content: space-around;
   }
 }
 
@@ -2164,4 +2337,226 @@ button {
 
 body.dw-landscape-chat-open .dw-sidebar-col {
   z-index: 4600;
+}
+/* ==========================================================================
+   SOURCE / BALANCER SWITCHER BAR
+   ========================================================================== */
+.dw-source-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dw-border);
+  scrollbar-width: none;
+}
+
+.dw-source-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.dw-source-pill {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--dw-radius-pill);
+  background: var(--dw-input-bg);
+  border: 1px solid var(--dw-border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dw-text-secondary);
+  transition: transform 0.14s var(--dw-ease-spring), background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.dw-source-pill:hover {
+  color: var(--dw-text);
+  background: var(--dw-surface-hover);
+}
+
+.dw-source-pill.is-active {
+  background: var(--dw-accent);
+  border-color: var(--dw-accent);
+  color: var(--dw-accent-contrast);
+}
+
+.dw-source-pill:active {
+  transform: scale(0.95) translateZ(0);
+}
+
+/* ==========================================================================
+   AUTO-NEXT EPISODE OVERLAY (Кинопоиск-стайл)
+   ========================================================================== */
+.dw-next-ep-overlay {
+  position: absolute;
+  right: 14px;
+  bottom: 18px;
+  left: 14px;
+  z-index: 22;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.dw-next-ep-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(360px, 100%);
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(12, 12, 20, 0.9);
+  border: 1px solid var(--dw-accent);
+  color: #f8fafc;
+  cursor: pointer;
+  animation: dw-msg-spring 0.32s var(--dw-ease-spring);
+  transition: transform 0.16s var(--dw-ease-spring), background-color 0.16s ease;
+}
+
+.dw-next-ep-card:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.dw-next-ep-card:active {
+  transform: scale(0.98) translateZ(0);
+}
+
+.dw-next-ep-card__body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dw-next-ep-card__kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dw-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-next-ep-card__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-next-ep-card__hint {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+/* ==========================================================================
+   ANIME ACTIVITY CENTER (Смотрим / Хотим / Готово)
+   ========================================================================== */
+.dw-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dw-border);
+  flex-shrink: 0;
+}
+
+.dw-subtab {
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--dw-input-bg);
+  border: 1px solid var(--dw-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dw-text-secondary);
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dw-subtab.is-active {
+  background: var(--dw-accent-soft);
+  border-color: var(--dw-accent);
+  color: var(--dw-text);
+}
+
+.dw-act-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: var(--dw-input-bg);
+  border: 1px solid var(--dw-border);
+  animation: dw-msg-spring 0.24s var(--dw-ease-spring);
+}
+
+.dw-act-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-act-card__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.dw-act-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dw-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-act-card__meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--dw-text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-act-progress {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--dw-radius-pill);
+  background: var(--dw-border);
+  overflow: hidden;
+}
+
+.dw-act-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dw-accent);
+}
+
+.dw-act-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-act-card__actions .dw-btn--primary {
+  flex: 1;
+}
+
+.dw-pl-btn--check {
+  color: var(--dw-success);
+}
+
+.dw-pl-btn--check:hover {
+  background: rgba(34, 197, 94, 0.16);
 }
