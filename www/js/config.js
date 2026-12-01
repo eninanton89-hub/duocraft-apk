@@ -21,6 +21,7 @@
 
   DW.ROOMS_COLLECTION = 'duowatch_rooms';
   DW.DEFAULT_ROOM_CODE = 'LOVE26';
+DW.PARSER_URL = 'https://duowatch-parser.eninanton89.workers.dev';
 
   let firebaseApp = null;
   let db = null;
@@ -72,7 +73,8 @@
       partnerId: 'kristina',
       partnerName: 'Кристина',
       partnerEmoji: '🐾',
-      defaultTheme: 'minimal-dark'
+      defaultTheme: 'minimal-dark',
+      defaultAccent: '#ef4444'
     },
     kristina: {
       id: 'kristina',
@@ -82,7 +84,8 @@
       partnerId: 'anton',
       partnerName: 'Антон',
       partnerEmoji: '⚡',
-      defaultTheme: 'cat-dark'
+      defaultTheme: 'cat-dark',
+      defaultAccent: '#e06db5'
     }
   };
 
@@ -113,12 +116,15 @@
     remoteBufferingBy: null,
     partnerOnline: false,
 
-    // Очередь серий
+    // Очередь серий, метаданные релиза и Центр активности
     playlist: [],
+    animeMeta: null,
+    activity: [],
 
     // Индивидуальные настройки текущего профиля
     settings: {
       theme: 'minimal-dark',
+      accent: '#ef4444',
       iridescent: 'none',
       turbo: false,
       bgDim: 45,
@@ -163,6 +169,7 @@
       const profile = DW.PROFILES[profileId] || DW.PROFILES.anton;
       const defaults = {
         theme: profile.defaultTheme,
+        accent: profile.defaultAccent || '#ef4444',
         iridescent: 'none',
         turbo: false,
         bgDim: 45,
@@ -399,8 +406,29 @@
       const root = document.documentElement;
       root.setAttribute('data-theme', cfg.theme || 'minimal-dark');
       root.setAttribute('data-iridescent', cfg.iridescent || 'none');
+      document.body.removeAttribute('data-theme');
 
-      document.body.setAttribute('data-theme', cfg.theme || 'minimal-dark');
+      if (cfg.accent && /^#[0-9a-f]{6}$/i.test(cfg.accent)) {
+        const hex = cfg.accent.slice(1);
+        const r = parseInt(hex.slice(0, 2), 16);
+        const g = parseInt(hex.slice(2, 4), 16);
+        const b = parseInt(hex.slice(4, 6), 16);
+        const luma = (r * 299 + g * 587 + b * 114) / 1000;
+        const contrast = luma >= 165 ? '#0f172a' : '#ffffff';
+
+        root.style.setProperty('--dw-accent', cfg.accent);
+        root.style.setProperty('--dw-accent-soft', 'rgba(' + r + ',' + g + ',' + b + ',0.16)');
+        root.style.setProperty('--dw-accent-contrast', contrast);
+        root.style.setProperty('--dw-bubble-self', cfg.accent);
+        root.style.setProperty('--dw-bubble-self-text', contrast);
+      } else {
+        root.style.removeProperty('--dw-accent');
+        root.style.removeProperty('--dw-accent-soft');
+        root.style.removeProperty('--dw-accent-contrast');
+        root.style.removeProperty('--dw-bubble-self');
+        root.style.removeProperty('--dw-bubble-self-text');
+      }
+
       document.body.classList.toggle('dw-turbo', Boolean(cfg.turbo));
 
       const dimRatio = Math.max(0, Math.min(90, Number(cfg.bgDim) || 0)) / 100;
