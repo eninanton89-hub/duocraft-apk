@@ -1,16 +1,600 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="minimal-dark" data-iridescent="none">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>сдд</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>DuoWatch — Кинотеатр для двоих</title>
+
+  <!-- Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Firebase App & Firestore Compat 10.12.2 -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <!-- HLS.js -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+
+  <!-- VK Video Player API -->
+  <script src="https://vk.com/js/api/videoplayer.js"></script>
+
+  <!-- Project Styles -->
+  <link rel="stylesheet" href="css/themes.css" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
-  <div class="box">
-    <h1>сдд</h1>
-    <p>Вставьте код или перетащите аудио, видео, фото и шрифты в левую панель!</p>
+<body class="dw-body antialiased select-none">
+
+  <!-- Глобальный перехватчик ошибок (вместо белого экрана) -->
+  <div id="dw-error-bar" class="dw-error-bar" role="alert" aria-live="assertive">
+    <div class="dw-error-bar__content">
+      <span class="dw-error-bar__dot"></span>
+      <span id="dw-error-text" class="dw-error-bar__text"></span>
+    </div>
+    <button id="dw-error-close" type="button" class="dw-error-bar__close" aria-label="Закрыть ошибку">✕</button>
   </div>
-  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      var bar = document.getElementById('dw-error-bar');
+      var txt = document.getElementById('dw-error-text');
+      var btn = document.getElementById('dw-error-close');
+      var hideTimer = null;
+
+      function showError(msg) {
+        if (!bar || !txt) return;
+        var clean = String(msg || 'Неизвестная ошибка').slice(0, 220);
+        txt.textContent = clean;
+        bar.classList.add('is-visible');
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = setTimeout(function () {
+          bar.classList.remove('is-visible');
+        }, 7000);
+      }
+
+      if (btn) {
+        btn.addEventListener('click', function () {
+          bar.classList.remove('is-visible');
+        });
+      }
+
+      window.DW = window.DW || {};
+      window.DW.reportError = showError;
+
+      window.onerror = function (message, source, lineno) {
+        var file = source ? source.split('/').pop() : 'app';
+        showError('Ошибка (' + file + ':' + (lineno || 0) + '): ' + message);
+        return false;
+      };
+
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Promise rejected';
+        showError('Сбой запроса: ' + reason);
+      });
+    })();
+  </script>
+
+  <!-- Статичный слой кастомного фона (IndexedDB) -->
+  <div id="dw-bg-layer" class="dw-bg-layer" aria-hidden="true">
+    <div id="dw-bg-image" class="dw-bg-image"></div>
+    <div id="dw-bg-dim" class="dw-bg-dim"></div>
+  </div>
+
+  <!-- Глобальный контейнер тостов -->
+  <div id="dw-toast-container" class="dw-toast-container" aria-live="polite"></div>
+
+  <!-- Основной каркас приложения -->
+  <div id="dw-app" class="dw-app">
+
+    <!-- Верхняя панель навигации -->
+    <header id="dw-header" class="dw-header dw-surface">
+      <div class="dw-header__left">
+        <div class="dw-brand dw-cat-accent">
+          <div class="dw-brand__logo dw-iri-bg">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor" />
+            </svg>
+          </div>
+          <div class="dw-brand__meta">
+            <span class="dw-brand__title">DuoWatch</span>
+            <span id="dw-header-profile" class="dw-brand__sub">Выбор профиля</span>
+          </div>
+        </div>
+
+        <button id="dw-room-badge" type="button" class="dw-room-pill dw-iri-border" title="Нажмите, чтобы скопировать код комнаты">
+          <span id="dw-sync-dot" class="dw-sync-dot" data-state="idle"></span>
+          <span id="dw-room-code-text" class="dw-room-pill__code">LOVE26</span>
+          <svg class="dw-room-pill__copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="dw-header__right">
+        <div id="dw-partner-status" class="dw-partner-pill" data-online="false">
+          <span class="dw-partner-pill__dot"></span>
+          <span id="dw-partner-text" class="dw-partner-pill__text">Ожидание пары</span>
+        </div>
+
+        <button id="dw-btn-room-modal" type="button" class="dw-icon-btn" title="Сменить комнату или профиль" aria-label="Комната">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </button>
+
+        <button id="dw-btn-settings" type="button" class="dw-icon-btn" title="Настройки, темы и фон" aria-label="Настройки">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Рабочая область: Кинотеатр + Чат/Очередь -->
+    <main id="dw-workspace" class="dw-workspace">
+
+      <!-- Левая / верхняя секция: Плеер и управление -->
+      <section id="dw-theater-col" class="dw-theater-col">
+
+        <!-- Строка загрузки видео -->
+        <form id="dw-url-bar" class="dw-url-bar dw-surface" autocomplete="off">
+          <div class="dw-url-bar__input-wrap">
+            <svg class="dw-url-bar__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+            <input
+              id="dw-url-input"
+              type="url"
+              inputmode="url"
+              class="dw-url-bar__input"
+              placeholder="Вставьте ссылку: VK Видео, .m3u8, .mp4 или сайт..."
+              aria-label="Ссылка на видео"
+            />
+            <button id="dw-btn-clear-url" type="button" class="dw-url-bar__clear hidden" aria-label="Очистить">✕</button>
+          </div>
+          <div class="dw-url-bar__actions">
+            <button id="dw-btn-quick-queue" type="button" class="dw-btn dw-btn--ghost" title="Добавить в очередь серий">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span class="dw-hide-xs">В очередь</span>
+            </button>
+            <button id="dw-btn-load-url" type="submit" class="dw-btn dw-btn--primary dw-iri-bg">
+              <span>Смотреть</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Сцена видеоплеера (16:9 на мобилке, широкоформатная на ПК) -->
+        <div id="dw-stage-wrap" class="dw-stage-wrap dw-cat-ears">
+
+          <!-- Пустое состояние плеера -->
+          <div id="dw-player-empty" class="dw-player-empty">
+            <div class="dw-player-empty__ring dw-iri-border">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+            </div>
+            <h2 class="dw-player-empty__title">Кинотеатр готов к запуску</h2>
+            <p class="dw-player-empty__desc">Вставьте ссылку на VK Видео, поток .m3u8, файл .mp4 или выберите серию из очереди.</p>
+            <div class="dw-player-empty__chips">
+              <span class="dw-chip">VK Видео</span>
+              <span class="dw-chip">HLS .m3u8</span>
+              <span class="dw-chip">MP4 / WebM</span>
+              <span class="dw-chip">Сайты + 3-2-1</span>
+            </div>
+          </div>
+
+          <!-- Нативный HTML5 / HLS плеер -->
+          <video
+            id="dw-native-video"
+            class="dw-video-el hidden"
+            playsinline
+            webkit-playsinline
+            controls
+            preload="metadata"
+            crossorigin="anonymous"
+          ></video>
+
+          <!-- Контейнер для VK iframe / Embed сайтов -->
+          <div id="dw-embed-mount" class="dw-embed-mount hidden"></div>
+
+          <!-- Карточка для сайтов, блокирующих iframe (X-Frame-Options / CORS) -->
+          <div id="dw-external-card" class="dw-external-card hidden">
+            <div class="dw-external-card__badge">Внешний сайт · Синхронный таймер</div>
+            <h3 id="dw-external-title" class="dw-external-card__title">Просмотр на внешнем сайте</h3>
+            <p id="dw-external-url" class="dw-external-card__url"></p>
+            <p class="dw-external-card__hint">Этот сайт запрещает встраивание в плеер. Откройте его в браузере и синхронизируйте старт через общий таймер комнаты.</p>
+
+            <div class="dw-ext-timer-box">
+              <div id="dw-ext-timer" class="dw-ext-timer-box__time">00:00</div>
+              <div class="dw-ext-timer-box__controls">
+                <button id="dw-ext-play-btn" type="button" class="dw-btn dw-btn--secondary">Старт таймера</button>
+                <button id="dw-ext-reset-btn" type="button" class="dw-btn dw-btn--ghost">Сброс</button>
+              </div>
+            </div>
+
+            <div class="dw-external-card__actions">
+              <button id="dw-btn-countdown-ext" type="button" class="dw-btn dw-btn--primary dw-iri-bg">Старт на 3-2-1</button>
+              <a id="dw-btn-open-external" href="#" target="_blank" rel="noopener noreferrer" class="dw-btn dw-btn--secondary">Открыть сайт в браузере ↗</a>
+            </div>
+          </div>
+
+          <!-- Слой летящих реакций поверх видео -->
+          <div id="dw-reactions-layer" class="dw-reactions-layer" aria-hidden="true"></div>
+
+          <!-- Индикатор Smart Drift / Синхронизации -->
+          <div id="dw-drift-pill" class="dw-drift-pill" aria-live="polite">
+            <span class="dw-drift-pill__dot"></span>
+            <span id="dw-drift-text">Синхронно</span>
+          </div>
+
+          <!-- Оверлей автопаузы при буферизации партнёра -->
+          <div id="dw-buffering-overlay" class="dw-stage-overlay dw-buffering-overlay hidden">
+            <div class="dw-spinner"></div>
+            <div id="dw-buffering-text" class="dw-buffering-overlay__text">Подгрузка видео...</div>
+          </div>
+
+          <!-- Оверлей обратного отсчёта 3-2-1 -->
+          <div id="dw-countdown-overlay" class="dw-stage-overlay dw-countdown-overlay hidden">
+            <div class="dw-countdown-label">Приготовьтесь нажать Play</div>
+            <div id="dw-countdown-num" class="dw-countdown-num dw-iri-text">3</div>
+          </div>
+
+          <!-- Кнопка открытия полупрозрачного чата в альбомном режиме на смартфоне -->
+          <button id="dw-btn-landscape-chat" type="button" class="dw-landscape-chat-btn" aria-label="Открыть чат">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span id="dw-landscape-unread" class="dw-badge hidden">0</span>
+          </button>
+          <!-- Кнопка выхода из полного экрана -->
+          <button id="dw-btn-exit-fullscreen" type="button" class="dw-exit-fs-btn hidden" title="Выйти из полного экрана" aria-label="Выйти из полного экрана">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Панель под плеером: мета, синхронизация, таймер для iframe и быстрые реакции -->
+        <div id="dw-controls-bar" class="dw-controls-bar dw-surface">
+          <div class="dw-controls-bar__meta">
+            <div class="dw-now-playing">
+              <span id="dw-player-type-badge" class="dw-type-badge">Ожидание</span>
+              <span id="dw-now-playing-title" class="dw-now-playing__title">Видео не выбрано</span>
+            </div>
+
+            <div class="dw-sync-tools">
+              <!-- Компактный синхро-таймер для Embed/Iframe режима -->
+              <div id="dw-iframe-timer-bar" class="dw-iframe-timer hidden">
+                <button id="dw-iframe-timer-toggle" type="button" class="dw-mini-btn" title="Пауза/старт таймера комнаты">▶</button>
+                <span id="dw-iframe-timer" class="dw-iframe-timer__val">00:00</span>
+              </div>
+
+              <button id="dw-btn-countdown" type="button" class="dw-tool-btn" title="Запустить общий отсчёт 3-2-1">
+                <span>3-2-1</span>
+              </button>
+              <button id="dw-btn-force-sync" type="button" class="dw-tool-btn" title="Принудительно синхронизироваться с комнатой">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
+                <span>Синхро</span>
+              </button>
+<button id="dw-btn-fullscreen" type="button" class="dw-tool-btn" title="На весь экран" aria-label="На весь экран">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Панель быстрых летящих реакций -->
+          <div id="dw-reactions-bar" class="dw-reactions-bar" role="group" aria-label="Быстрые реакции">
+            <button type="button" class="dw-react-btn" data-reaction="❤️" aria-label="Сердце">❤️</button>
+            <button type="button" class="dw-react-btn" data-reaction="🔥" aria-label="Огонь">🔥</button>
+            <button type="button" class="dw-react-btn" data-reaction="😂" aria-label="Смех">😂</button>
+            <button type="button" class="dw-react-btn" data-reaction="😱" aria-label="Шок">😱</button>
+            <button type="button" class="dw-react-btn" data-reaction="🐾" aria-label="Лапка">🐾</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Правая / нижняя секция: Живой чат и Очередь серий -->
+      <aside id="dw-sidebar-col" class="dw-sidebar-col dw-surface dw-cat-ears">
+
+        <!-- Переключатель вкладок -->
+        <div class="dw-sidebar-head">
+          <div class="dw-tabs" role="tablist">
+            <div id="dw-tab-indicator" class="dw-tabs__indicator dw-iri-bg" aria-hidden="true"></div>
+            <button id="dw-tab-chat" type="button" class="dw-tab is-active" role="tab" aria-selected="true" data-tab="chat">
+              <span>Чат</span>
+              <span id="dw-chat-unread" class="dw-badge hidden">0</span>
+            </button>
+            <button id="dw-tab-playlist" type="button" class="dw-tab" role="tab" aria-selected="false" data-tab="playlist">
+              <span>Очередь</span>
+              <span id="dw-playlist-count" class="dw-count-pill">0</span>
+            </button>
+          </div>
+
+          <button id="dw-btn-close-overlay-chat" type="button" class="dw-icon-btn dw-landscape-close" aria-label="Скрыть чат">✕</button>
+        </div>
+
+        <!-- Вкладка 1: Живой чат -->
+        <div id="dw-panel-chat" class="dw-panel is-active" role="tabpanel">
+          <div id="dw-chat-messages" class="dw-chat-messages" aria-live="polite">
+            <div class="dw-chat-welcome">
+              <span>Сообщения синхронизируются в реальном времени.</span>
+              <span>Пишите таймкоды вроде <b>12:45</b> — клик перемотает видео у обоих.</span>
+            </div>
+          </div>
+
+          <div id="dw-typing-indicator" class="dw-typing-indicator hidden">
+            <span class="dw-typing-dots"><i></i><i></i><i></i></span>
+            <span id="dw-typing-text">печатает...</span>
+          </div>
+
+          <form id="dw-chat-form" class="dw-chat-form" autocomplete="off">
+            <button id="dw-btn-insert-time" type="button" class="dw-chat-action-btn" title="Вставить текущий таймкод видео" aria-label="Вставить таймкод">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+            </button>
+            <input
+              id="dw-chat-input"
+              type="text"
+              class="dw-chat-input"
+              placeholder="Сообщение или таймкод (12:45)..."
+              maxlength="600"
+              aria-label="Текст сообщения"
+            />
+            <button id="dw-btn-send-chat" type="submit" class="dw-chat-send-btn dw-iri-bg" aria-label="Отправить">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </form>
+        </div>
+
+        <!-- Вкладка 2: Очередь серий (Плейлист) -->
+        <div id="dw-panel-playlist" class="dw-panel" role="tabpanel">
+          <form id="dw-playlist-form" class="dw-playlist-form" autocomplete="off">
+            <input
+              id="dw-pl-title"
+              type="text"
+              class="dw-input"
+              placeholder="Название серии (напр. 1 серия)"
+              maxlength="120"
+            />
+            <div class="dw-playlist-form__row">
+              <input
+                id="dw-pl-url"
+                type="url"
+                inputmode="url"
+                class="dw-input"
+                placeholder="Ссылка на видео (VK, .m3u8, .mp4...)"
+                required
+              />
+              <button id="dw-btn-add-pl" type="submit" class="dw-btn dw-btn--primary dw-iri-bg">Добавить</button>
+            </div>
+          </form>
+
+          <div class="dw-playlist-toolbar">
+            <span class="dw-playlist-toolbar__label">Список просмотра</span>
+            <button id="dw-btn-next-ep" type="button" class="dw-btn dw-btn--ghost dw-btn--sm">Следующая серия ⏭</button>
+          </div>
+
+          <div id="dw-playlist-list" class="dw-playlist-list"></div>
+
+          <div id="dw-playlist-empty" class="dw-playlist-empty">
+            <p>Очередь пуста</p>
+            <span>Добавьте несколько серий заранее, чтобы переключать их в один клик для обоих.</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- МОДАЛКА 1: Вход в комнату и выбор профиля -->
+  <div id="dw-modal-room" class="dw-modal" role="dialog" aria-modal="true" aria-labelledby="dw-room-modal-title">
+    <div class="dw-modal__backdrop" data-close-modal="room"></div>
+    <div class="dw-modal__card dw-surface dw-cat-ears">
+      <div class="dw-modal__head">
+        <div>
+          <h2 id="dw-room-modal-title" class="dw-modal__title">Вход в DuoWatch</h2>
+          <p class="dw-modal__subtitle">Выберите профиль и код общей комнаты</p>
+        </div>
+        <button id="dw-btn-close-room-modal" type="button" class="dw-icon-btn hidden" aria-label="Закрыть">✕</button>
+      </div>
+
+      <div class="dw-modal__body">
+        <label class="dw-field-label">Кто смотрит?</label>
+        <div class="dw-profile-grid" role="radiogroup" aria-label="Выбор профиля">
+          <button type="button" class="dw-profile-card" data-profile="anton" aria-pressed="false">
+            <span class="dw-profile-card__avatar">⚡</span>
+            <span class="dw-profile-card__name">Антон</span>
+            <span class="dw-profile-card__tag">Личные темы и фон</span>
+          </button>
+          <button type="button" class="dw-profile-card" data-profile="kristina" aria-pressed="false">
+            <span class="dw-profile-card__avatar">🐾</span>
+            <span class="dw-profile-card__name">Кристина</span>
+            <span class="dw-profile-card__tag">Личные темы и фон</span>
+          </button>
+        </div>
+
+        <label for="dw-input-room-code" class="dw-field-label">Код комнаты</label>
+        <div class="dw-room-input-row">
+          <input
+            id="dw-input-room-code"
+            type="text"
+            class="dw-input dw-input--code"
+            value="LOVE26"
+            maxlength="20"
+            placeholder="LOVE26"
+            autocomplete="off"
+          />
+          <button id="dw-btn-gen-code" type="button" class="dw-btn dw-btn--secondary" title="Сгенерировать случайный код">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>Случайный</span>
+          </button>
+        </div>
+
+        <button id="dw-btn-join-room" type="button" class="dw-btn dw-btn--primary dw-btn--full dw-iri-bg">
+          Войти в кинотеатр
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА 2: Настройки, темы, переливы, фон и режим Turbo -->
+  <div id="dw-modal-settings" class="dw-modal" role="dialog" aria-modal="true" aria-labelledby="dw-settings-modal-title">
+    <div class="dw-modal__backdrop" data-close-modal="settings"></div>
+    <div class="dw-modal__card dw-modal__card--wide dw-surface dw-cat-ears">
+      <div class="dw-modal__head">
+        <div>
+          <h2 id="dw-settings-modal-title" class="dw-modal__title">Кастомизация и скорость</h2>
+          <p id="dw-settings-profile-label" class="dw-modal__subtitle">Настройки сохраняются для вашего профиля</p>
+        </div>
+        <button id="dw-btn-close-settings" type="button" class="dw-icon-btn" aria-label="Закрыть настройки">✕</button>
+      </div>
+
+      <div class="dw-modal__body dw-settings-body">
+
+        <!-- Блок 1: Производительность 120 FPS Turbo -->
+        <div class="dw-settings-section">
+          <div class="dw-toggle-row">
+            <div class="dw-toggle-row__info">
+              <div class="dw-toggle-row__title">Режим 120 FPS Turbo</div>
+              <div class="dw-toggle-row__desc">Отключает полупрозрачность и блюр карточек для максимальной плавности на смартфоне</div>
+            </div>
+            <label class="dw-switch">
+              <input id="dw-toggle-turbo" type="checkbox" />
+              <span class="dw-switch__track dw-iri-bg"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Блок 2: Базовая тема -->
+        <div class="dw-settings-section">
+          <div class="dw-section-title">Тема оформления</div>
+          <div class="dw-theme-grid">
+            <button type="button" class="dw-theme-option" data-set-theme="minimal-dark">
+              <span class="dw-theme-swatch dw-swatch--minimal-dark"></span>
+              <span class="dw-theme-option__name">Minimal Dark</span>
+              <span class="dw-theme-option__sub">OLED #09090d</span>
+            </button>
+            <button type="button" class="dw-theme-option" data-set-theme="minimal-light">
+              <span class="dw-theme-swatch dw-swatch--minimal-light"></span>
+              <span class="dw-theme-option__name">Minimal Light</span>
+              <span class="dw-theme-option__sub">Чистый светлый</span>
+            </button>
+            <button type="button" class="dw-theme-option" data-set-theme="cat-dark">
+              <span class="dw-theme-swatch dw-swatch--cat-dark"></span>
+              <span class="dw-theme-option__name">Cat Velvet Dark</span>
+              <span class="dw-theme-option__sub">Графит и ушки</span>
+            </button>
+            <button type="button" class="dw-theme-option" data-set-theme="cat-light">
+              <span class="dw-theme-swatch dw-swatch--cat-light"></span>
+              <span class="dw-theme-option__name">Cat Sakura Light</span>
+              <span class="dw-theme-option__sub">Нежная сакура</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Блок 3: Переливы (5 палитр + выкл) -->
+        <div class="dw-settings-section">
+          <div class="dw-section-title">Переливы акцента</div>
+          <div class="dw-iri-grid">
+            <button type="button" class="dw-iri-option" data-set-iri="none">
+              <span class="dw-iri-dot dw-iri-dot--none"></span>
+              <span>Стандарт</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="rainbow">
+              <span class="dw-iri-dot dw-iri-dot--rainbow"></span>
+              <span>Classic Rainbow</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="cyber">
+              <span class="dw-iri-dot dw-iri-dot--cyber"></span>
+              <span>Cyber Neon</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="aurora">
+              <span class="dw-iri-dot dw-iri-dot--aurora"></span>
+              <span>Aurora</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="sunset">
+              <span class="dw-iri-dot dw-iri-dot--sunset"></span>
+              <span>Sunset</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="acid">
+              <span class="dw-iri-dot dw-iri-dot--acid"></span>
+              <span>Acid</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Блок 4: Свой фон из галереи (IndexedDB) -->
+        <div class="dw-settings-section">
+          <div class="dw-section-title">Свой фон из галереи</div>
+          <div class="dw-bg-upload-row">
+            <label class="dw-btn dw-btn--secondary dw-upload-label">
+              <input id="dw-bg-upload" type="file" accept="image/*" class="hidden" />
+              <span>Загрузить фото</span>
+            </label>
+            <button id="dw-btn-clear-bg" type="button" class="dw-btn dw-btn--ghost">Убрать фон</button>
+          </div>
+
+          <div class="dw-sliders">
+            <div class="dw-slider-group">
+              <div class="dw-slider-head">
+                <label for="dw-slider-dim">Затемнение фона</label>
+                <span id="dw-val-dim" class="dw-slider-val">45%</span>
+              </div>
+              <input id="dw-slider-dim" type="range" min="0" max="90" step="1" value="45" class="dw-range" />
+            </div>
+
+            <div class="dw-slider-group">
+              <div class="dw-slider-head">
+                <label for="dw-slider-blur">Размытие фона</label>
+                <span id="dw-val-blur" class="dw-slider-val">0px</span>
+              </div>
+              <input id="dw-slider-blur" type="range" min="0" max="20" step="1" value="0" class="dw-range" />
+            </div>
+          </div>
+        </div>
+
+        <div class="dw-settings-footer">
+          <button id="dw-btn-switch-room-from-settings" type="button" class="dw-btn dw-btn--ghost dw-btn--full">
+            Сменить профиль или комнату
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Скрипты строго в порядке зависимостей -->
+  <script src="js/config.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>
