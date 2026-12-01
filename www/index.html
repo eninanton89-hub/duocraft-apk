@@ -148,7 +148,7 @@
       <section id="dw-theater-col" class="dw-theater-col">
 
         <!-- Строка загрузки видео -->
-        <form id="dw-url-bar" class="dw-url-bar dw-surface" autocomplete="off">
+        <form id="dw-url-bar" class="dw-url-bar dw-surface" autocomplete="off" novalidate>
           <div class="dw-url-bar__input-wrap">
             <svg class="dw-url-bar__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
@@ -156,7 +156,7 @@
             </svg>
             <input
               id="dw-url-input"
-              type="url"
+              type="text"
               inputmode="url"
               class="dw-url-bar__input"
               placeholder="Вставьте ссылку: VK Видео, .m3u8, .mp4 или сайт..."
@@ -165,6 +165,9 @@
             <button id="dw-btn-clear-url" type="button" class="dw-url-bar__clear hidden" aria-label="Очистить">✕</button>
           </div>
           <div class="dw-url-bar__actions">
+<input id="dw-local-file-input" type="file" accept="video/*,.mkv" class="hidden" />
+            <button id="dw-btn-anime-catalog" type="button" class="dw-btn dw-btn--ghost" title="Каталог аниме (прямые потоки без VPN)" aria-label="Каталог аниме">🍿</button>
+            <button id="dw-btn-local-file" type="button" class="dw-btn dw-btn--ghost" title="Открыть видеофайл с устройства" aria-label="Локальный файл">📁</button>
             <button id="dw-btn-quick-queue" type="button" class="dw-btn dw-btn--ghost" title="Добавить в очередь серий">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -236,6 +239,9 @@
           <!-- Слой летящих реакций поверх видео -->
           <div id="dw-reactions-layer" class="dw-reactions-layer" aria-hidden="true"></div>
 
+          <!-- Слой ненавязчивого чата в полноэкранном режиме -->
+          <div id="dw-fs-chat-layer" class="dw-fs-chat-layer" aria-live="polite" aria-hidden="true"></div>
+
           <!-- Индикатор Smart Drift / Синхронизации -->
           <div id="dw-drift-pill" class="dw-drift-pill" aria-live="polite">
             <span class="dw-drift-pill__dot"></span>
@@ -252,6 +258,18 @@
           <div id="dw-countdown-overlay" class="dw-stage-overlay dw-countdown-overlay hidden">
             <div class="dw-countdown-label">Приготовьтесь нажать Play</div>
             <div id="dw-countdown-num" class="dw-countdown-num dw-iri-text">3</div>
+          </div>
+
+          <!-- Плашка автоперехода к следующей серии -->
+          <div id="dw-next-ep-overlay" class="dw-next-ep-overlay hidden" role="region" aria-label="Следующая серия">
+            <div id="dw-next-ep-card" class="dw-next-ep-card dw-surface" role="button" tabindex="0">
+              <div class="dw-next-ep-card__body">
+                <div id="dw-next-ep-label" class="dw-next-ep-card__kicker">Следующая серия через 3…</div>
+                <div id="dw-next-ep-title" class="dw-next-ep-card__title">Следующая серия</div>
+                <div class="dw-next-ep-card__hint">Нажмите, чтобы включить сразу</div>
+              </div>
+              <button id="dw-next-ep-cancel" type="button" class="dw-btn dw-btn--ghost dw-btn--sm">Отмена</button>
+            </div>
           </div>
 
           <!-- Кнопка открытия полупрозрачного чата в альбомном режиме на смартфоне -->
@@ -271,6 +289,8 @@
 
         <!-- Панель под плеером: мета, синхронизация, таймер для iframe и быстрые реакции -->
         <div id="dw-controls-bar" class="dw-controls-bar dw-surface">
+<!-- Переключатель найденных плееров / качества -->
+          <div id="dw-source-bar" class="dw-source-bar hidden" role="group" aria-label="Выбор плеера"></div>
           <div class="dw-controls-bar__meta">
             <div class="dw-now-playing">
               <span id="dw-player-type-badge" class="dw-type-badge">Ожидание</span>
@@ -284,6 +304,9 @@
                 <span id="dw-iframe-timer" class="dw-iframe-timer__val">00:00</span>
               </div>
 
+              <button id="dw-btn-skip-op" type="button" class="dw-tool-btn" title="Пропустить опенинг (+85 сек) для обоих">
+                <span>+85с</span>
+              </button>
               <button id="dw-btn-countdown" type="button" class="dw-tool-btn" title="Запустить общий отсчёт 3-2-1">
                 <span>3-2-1</span>
               </button>
@@ -303,13 +326,25 @@
             </div>
           </div>
 
-          <!-- Панель быстрых летящих реакций -->
-          <div id="dw-reactions-bar" class="dw-reactions-bar" role="group" aria-label="Быстрые реакции">
-            <button type="button" class="dw-react-btn" data-reaction="❤️" aria-label="Сердце">❤️</button>
-            <button type="button" class="dw-react-btn" data-reaction="🔥" aria-label="Огонь">🔥</button>
-            <button type="button" class="dw-react-btn" data-reaction="😂" aria-label="Смех">😂</button>
-            <button type="button" class="dw-react-btn" data-reaction="😱" aria-label="Шок">😱</button>
-            <button type="button" class="dw-react-btn" data-reaction="🐾" aria-label="Лапка">🐾</button>
+          <!-- Панель быстрых летящих реакций + Telegram-пикер -->
+          <div class="dw-reactions-wrap">
+            <div id="dw-reactions-bar" class="dw-reactions-bar" role="group" aria-label="Быстрые реакции">
+              <div id="dw-reactions-slots" class="dw-reactions-slots">
+                <button type="button" class="dw-react-btn" data-reaction="❤️" aria-label="Реакция ❤️">❤️</button>
+                <button type="button" class="dw-react-btn" data-reaction="🔥" aria-label="Реакция 🔥">🔥</button>
+                <button type="button" class="dw-react-btn" data-reaction="😂" aria-label="Реакция 😂">😂</button>
+                <button type="button" class="dw-react-btn" data-reaction="😱" aria-label="Реакция 😱">😱</button>
+                <button type="button" class="dw-react-btn" data-reaction="🐾" aria-label="Реакция 🐾">🐾</button>
+              </div>
+              <button id="dw-btn-react-picker" type="button" class="dw-react-btn dw-react-btn--more" title="Выбрать эмодзи" aria-label="Все реакции" aria-expanded="false">😊</button>
+            </div>
+            <div id="dw-react-picker" class="dw-react-picker dw-surface hidden" role="dialog" aria-label="Выбор реакции">
+              <div class="dw-react-picker__head">
+                <span>Реакции</span>
+                <span>Нажмите — вылетит и сохранится</span>
+              </div>
+              <div id="dw-react-picker-grid" class="dw-react-picker__grid"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -319,7 +354,7 @@
 
         <!-- Переключатель вкладок -->
         <div class="dw-sidebar-head">
-          <div class="dw-tabs" role="tablist">
+          <div class="dw-tabs" role="tablist" data-active-tab="chat">
             <div id="dw-tab-indicator" class="dw-tabs__indicator dw-iri-bg" aria-hidden="true"></div>
             <button id="dw-tab-chat" type="button" class="dw-tab is-active" role="tab" aria-selected="true" data-tab="chat">
               <span>Чат</span>
@@ -328,6 +363,9 @@
             <button id="dw-tab-playlist" type="button" class="dw-tab" role="tab" aria-selected="false" data-tab="playlist">
               <span>Очередь</span>
               <span id="dw-playlist-count" class="dw-count-pill">0</span>
+            </button>
+            <button id="dw-tab-activity" type="button" class="dw-tab" role="tab" aria-selected="false" data-tab="activity">
+              <span>Аниме</span>
             </button>
           </div>
 
@@ -374,7 +412,7 @@
 
         <!-- Вкладка 2: Очередь серий (Плейлист) -->
         <div id="dw-panel-playlist" class="dw-panel" role="tabpanel">
-          <form id="dw-playlist-form" class="dw-playlist-form" autocomplete="off">
+          <form id="dw-playlist-form" class="dw-playlist-form" autocomplete="off" novalidate>
             <input
               id="dw-pl-title"
               type="text"
@@ -385,7 +423,7 @@
             <div class="dw-playlist-form__row">
               <input
                 id="dw-pl-url"
-                type="url"
+                type="text"
                 inputmode="url"
                 class="dw-input"
                 placeholder="Ссылка на видео (VK, .m3u8, .mp4...)"
@@ -405,6 +443,51 @@
           <div id="dw-playlist-empty" class="dw-playlist-empty">
             <p>Очередь пуста</p>
             <span>Добавьте несколько серий заранее, чтобы переключать их в один клик для обоих.</span>
+          </div>
+        </div>
+
+        <!-- Вкладка 3: Центр активности по аниме -->
+        <div id="dw-panel-activity" class="dw-panel" role="tabpanel">
+          <div id="dw-act-subtabs" class="dw-subtabs" role="tablist">
+            <button type="button" class="dw-subtab is-active" data-act-tab="watching">
+              <span>Смотрим</span>
+              <span id="dw-act-cnt-watching" class="dw-count-pill">0</span>
+            </button>
+            <button type="button" class="dw-subtab" data-act-tab="planned">
+              <span>Хотим</span>
+              <span id="dw-act-cnt-planned" class="dw-count-pill">0</span>
+            </button>
+            <button type="button" class="dw-subtab" data-act-tab="watched">
+              <span>Готово</span>
+              <span id="dw-act-cnt-watched" class="dw-count-pill">0</span>
+            </button>
+          </div>
+
+          <form id="dw-act-add-form" class="dw-playlist-form hidden" autocomplete="off" novalidate>
+            <input
+              id="dw-act-title"
+              type="text"
+              class="dw-input"
+              placeholder="Название аниме или фильма..."
+              maxlength="120"
+            />
+            <div class="dw-playlist-form__row">
+              <input
+                id="dw-act-url"
+                type="text"
+                inputmode="url"
+                class="dw-input"
+                placeholder="Ссылка (необязательно)"
+              />
+              <button type="submit" class="dw-btn dw-btn--primary dw-iri-bg">В список</button>
+            </div>
+          </form>
+
+          <div id="dw-act-list" class="dw-playlist-list"></div>
+
+          <div id="dw-act-empty" class="dw-playlist-empty">
+            <p id="dw-act-empty-title">Пока ничего не смотрим</p>
+            <span id="dw-act-empty-desc">Запустите любое видео или аниме — серия и таймкод сохранятся автоматически.</span>
           </div>
         </div>
       </aside>
@@ -520,13 +603,36 @@
           </div>
         </div>
 
-        <!-- Блок 3: Переливы (5 палитр + выкл) -->
+        <!-- Блок 2.5: Цвет акцента для обычной темы -->
         <div class="dw-settings-section">
-          <div class="dw-section-title">Переливы акцента</div>
+          <div class="dw-section-title">Цвет акцента (Стандарт)</div>
+          <div class="dw-accent-row">
+            <button type="button" class="dw-accent-swatch" data-set-accent="#ef4444" style="background:#ef4444" title="Naraka Red"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#3b82f6" style="background:#3b82f6" title="Синий"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#06b6d4" style="background:#06b6d4" title="Cyan"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#10b981" style="background:#10b981" title="Изумрудный"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#f59e0b" style="background:#f59e0b" title="Янтарный"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#f97316" style="background:#f97316" title="Оранжевый"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#ec4899" style="background:#ec4899" title="Розовый"></button>
+            <button type="button" class="dw-accent-swatch" data-set-accent="#94a3b8" style="background:#94a3b8" title="Серебро"></button>
+            <label class="dw-accent-custom" title="Свой цвет">
+              <span>🎨</span>
+              <input id="dw-accent-picker" type="color" value="#ef4444" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Блок 3: Переливы (12 палитр + выкл) -->
+        <div class="dw-settings-section">
+          <div class="dw-section-title">Переливы акцента (12 палитр)</div>
           <div class="dw-iri-grid">
             <button type="button" class="dw-iri-option" data-set-iri="none">
               <span class="dw-iri-dot dw-iri-dot--none"></span>
               <span>Стандарт</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="naraka">
+              <span class="dw-iri-dot dw-iri-dot--naraka"></span>
+              <span>Naraka Red</span>
             </button>
             <button type="button" class="dw-iri-option" data-set-iri="rainbow">
               <span class="dw-iri-dot dw-iri-dot--rainbow"></span>
@@ -547,6 +653,30 @@
             <button type="button" class="dw-iri-option" data-set-iri="acid">
               <span class="dw-iri-dot dw-iri-dot--acid"></span>
               <span>Acid</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="ocean">
+              <span class="dw-iri-dot dw-iri-dot--ocean"></span>
+              <span>Deep Ocean</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="sakura">
+              <span class="dw-iri-dot dw-iri-dot--sakura"></span>
+              <span>Sakura Velvet</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="vaporwave">
+              <span class="dw-iri-dot dw-iri-dot--vaporwave"></span>
+              <span>Vaporwave</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="matrix">
+              <span class="dw-iri-dot dw-iri-dot--matrix"></span>
+              <span>Emerald Matrix</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="gold">
+              <span class="dw-iri-dot dw-iri-dot--gold"></span>
+              <span>Molten Gold</span>
+            </button>
+            <button type="button" class="dw-iri-option" data-set-iri="arctic">
+              <span class="dw-iri-dot dw-iri-dot--arctic"></span>
+              <span>Arctic Ice</span>
             </button>
           </div>
         </div>
@@ -589,7 +719,33 @@
       </div>
     </div>
   </div>
-
+<!-- МОДАЛКА 3: Каталог Аниме (AniLiberty API — прямые .m3u8 потоки) -->
+  <div id="dw-modal-anime" class="dw-modal" role="dialog" aria-modal="true" aria-labelledby="dw-anime-modal-title">
+    <div class="dw-modal__backdrop" data-close-modal="anime"></div>
+    <div class="dw-modal__card dw-modal__card--wide dw-surface dw-cat-ears">
+      <div class="dw-modal__head">
+        <div>
+          <h2 id="dw-anime-modal-title" class="dw-modal__title">🍿 Каталог аниме (AniLiberty)</h2>
+          <p class="dw-modal__subtitle">Прямые потоки 1080p/720p/480p · работает в РФ без VPN и парсера</p>
+        </div>
+        <button id="dw-btn-close-anime" type="button" class="dw-icon-btn" aria-label="Закрыть каталог">✕</button>
+      </div>
+      <div class="dw-modal__body">
+        <form id="dw-anime-search-form" class="dw-room-input-row" autocomplete="off">
+          <input id="dw-anime-search-input" type="text" class="dw-input" placeholder="Поиск аниме (напр. Атака титанов)..." />
+          <button type="submit" class="dw-btn dw-btn--primary dw-iri-bg">Найти</button>
+        </form>
+        <div id="dw-anime-quick-tags" class="dw-player-empty__chips" style="justify-content:flex-start;">
+          <button type="button" class="dw-chip" data-anime-query="Атака титанов">Атака титанов</button>
+          <button type="button" class="dw-chip" data-anime-query="Клинок, рассекающий демонов">Клинок</button>
+          <button type="button" class="dw-chip" data-anime-query="Re:Zero">Re:Zero</button>
+          <button type="button" class="dw-chip" data-anime-query="Магическая битва">Магическая битва</button>
+        </div>
+        <div id="dw-anime-status" class="dw-modal__subtitle hidden"></div>
+        <div id="dw-anime-results" class="dw-playlist-list" style="max-height:52dvh;padding:0;"></div>
+      </div>
+    </div>
+  </div>
   <!-- Скрипты строго в порядке зависимостей -->
   <script src="js/config.js"></script>
   <script src="js/player.js"></script>
