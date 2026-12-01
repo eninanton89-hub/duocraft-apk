@@ -35,11 +35,11 @@
   --dw-text-secondary: #9a9cb0;
   --dw-text-muted: #676a7e;
 
-  --dw-accent: #6366f1;
-  --dw-accent-soft: rgba(99, 102, 241, 0.16);
+  --dw-accent: #ef4444;
+  --dw-accent-soft: rgba(239, 68, 68, 0.16);
   --dw-accent-contrast: #ffffff;
 
-  --dw-bubble-self: #585bf0;
+  --dw-bubble-self: #ef4444;
   --dw-bubble-self-text: #ffffff;
   --dw-bubble-partner: rgba(255, 255, 255, 0.07);
   --dw-bubble-partner-solid: #1c1c28;
@@ -53,14 +53,14 @@
   --dw-shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.65);
 
   /* Iridescent Gradient Defaults (off = solid accent) */
-  --dw-iri-gradient: linear-gradient(120deg, var(--dw-accent), var(--dw-accent));
+  --dw-iri-gradient: linear-gradient(90deg, var(--dw-accent), var(--dw-accent));
   --dw-iri-active: 0;
 }
 
 /* ==========================================================================
    1. MINIMAL DARK (Deep OLED #09090d)
    ========================================================================== */
-[data-theme="minimal-dark"] {
+html[data-theme="minimal-dark"] {
   --dw-bg: #09090d;
   --dw-bg-elevated: #111118;
   --dw-surface-glass: rgba(16, 16, 23, 0.78);
@@ -76,11 +76,11 @@
   --dw-text-secondary: #989ab0;
   --dw-text-muted: #65687d;
 
-  --dw-accent: #6366f1;
-  --dw-accent-soft: rgba(99, 102, 241, 0.16);
+  --dw-accent: #ef4444;
+  --dw-accent-soft: rgba(239, 68, 68, 0.16);
   --dw-accent-contrast: #ffffff;
 
-  --dw-bubble-self: #5658ec;
+  --dw-bubble-self: #ef4444;
   --dw-bubble-self-text: #ffffff;
   --dw-bubble-partner: rgba(255, 255, 255, 0.075);
   --dw-bubble-partner-solid: #1b1b26;
@@ -93,7 +93,7 @@
 /* ==========================================================================
    2. MINIMAL LIGHT (Clean #f6f7fb)
    ========================================================================== */
-[data-theme="minimal-light"] {
+html[data-theme="minimal-light"] {
   --dw-bg: #f6f7fb;
   --dw-bg-elevated: #ffffff;
   --dw-surface-glass: rgba(255, 255, 255, 0.84);
@@ -109,11 +109,11 @@
   --dw-text-secondary: #475569;
   --dw-text-muted: #8492a6;
 
-  --dw-accent: #4f46e5;
-  --dw-accent-soft: rgba(79, 70, 229, 0.12);
+  --dw-accent: #ef4444;
+  --dw-accent-soft: rgba(239, 68, 68, 0.12);
   --dw-accent-contrast: #ffffff;
 
-  --dw-bubble-self: #4f46e5;
+  --dw-bubble-self: #ef4444;
   --dw-bubble-self-text: #ffffff;
   --dw-bubble-partner: rgba(15, 23, 42, 0.06);
   --dw-bubble-partner-solid: #eef0f6;
@@ -126,7 +126,7 @@
 /* ==========================================================================
    3. CAT VELVET DARK (Graphite + Soft Rose-Violet + Sleek Cat Ears)
    ========================================================================== */
-[data-theme="cat-dark"] {
+html[data-theme="cat-dark"] {
   --dw-bg: #0c0a11;
   --dw-bg-elevated: #15111e;
   --dw-surface-glass: rgba(23, 18, 33, 0.80);
@@ -146,7 +146,7 @@
   --dw-accent-soft: rgba(224, 109, 181, 0.18);
   --dw-accent-contrast: #ffffff;
 
-  --dw-bubble-self: #b94e98;
+  --dw-bubble-self: #e06db5;
   --dw-bubble-self-text: #ffffff;
   --dw-bubble-partner: rgba(236, 152, 206, 0.09);
   --dw-bubble-partner-solid: #211a2f;
@@ -159,7 +159,7 @@
 /* ==========================================================================
    4. CAT SAKURA LIGHT (Delicate Sakura Porcelain + Sleek Cat Ears)
    ========================================================================== */
-[data-theme="cat-light"] {
+html[data-theme="cat-light"] {
   --dw-bg: #fcf5f9;
   --dw-bg-elevated: #ffffff;
   --dw-surface-glass: rgba(255, 255, 255, 0.86);
@@ -264,31 +264,66 @@
 }
 
 /* ==========================================================================
-   5 IRIDESCENT PALETTES (ПЕРЕЛИВЫ) — GPU Transform-Shifted 120 FPS Shimmer
+   12 IRIDESCENT PALETTES (ПЕРЕЛИВЫ) — Seamless GPU 120 FPS Loop
    ========================================================================== */
-[data-iridescent="rainbow"] {
+html[data-iridescent="rainbow"] {
   --dw-iri-active: 1;
-  --dw-iri-gradient: linear-gradient(90deg, #ff3b6b, #ff9f1c, #facc15, #22d3ee, #3b82f6, #a855f7, #ff3b6b, #ff9f1c);
+  --dw-iri-gradient: linear-gradient(90deg, #ff3b6b 0%, #ff9f1c 17%, #facc15 34%, #22d3ee 50%, #3b82f6 67%, #a855f7 84%, #ff3b6b 100%);
 }
 
-[data-iridescent="cyber"] {
+html[data-iridescent="cyber"] {
   --dw-iri-active: 1;
-  --dw-iri-gradient: linear-gradient(90deg, #00f5d4, #00bbf9, #8b5cf6, #f43f5e, #00f5d4, #00bbf9);
+  --dw-iri-gradient: linear-gradient(90deg, #00f5d4 0%, #00bbf9 25%, #8b5cf6 52%, #f43f5e 78%, #00f5d4 100%);
 }
 
-[data-iridescent="aurora"] {
+html[data-iridescent="aurora"] {
   --dw-iri-active: 1;
-  --dw-iri-gradient: linear-gradient(90deg, #06b6d4, #34d399, #818cf8, #c084fc, #06b6d4, #34d399);
+  --dw-iri-gradient: linear-gradient(90deg, #06b6d4 0%, #34d399 28%, #818cf8 56%, #c084fc 80%, #06b6d4 100%);
 }
 
-[data-iridescent="sunset"] {
+html[data-iridescent="sunset"] {
   --dw-iri-active: 1;
-  --dw-iri-gradient: linear-gradient(90deg, #ff5e62, #ff9966, #ec4899, #8b5cf6, #ff5e62, #ff9966);
+  --dw-iri-gradient: linear-gradient(90deg, #ff5e62 0%, #ff9966 26%, #ec4899 54%, #8b5cf6 78%, #ff5e62 100%);
 }
 
-[data-iridescent="acid"] {
+html[data-iridescent="acid"] {
   --dw-iri-active: 1;
-  --dw-iri-gradient: linear-gradient(90deg, #a3e635, #22d3ee, #facc15, #4ade80, #a3e635, #22d3ee);
+  --dw-iri-gradient: linear-gradient(90deg, #a3e635 0%, #22d3ee 28%, #facc15 55%, #4ade80 78%, #a3e635 100%);
+}
+
+html[data-iridescent="naraka"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #dc2626 0%, #f87171 22%, #fecaca 44%, #ef4444 66%, #991b1b 84%, #dc2626 100%);
+}
+
+html[data-iridescent="ocean"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #0284c7 0%, #06b6d4 24%, #2563eb 50%, #38bdf8 74%, #1d4ed8 88%, #0284c7 100%);
+}
+
+html[data-iridescent="sakura"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #f472b6 0%, #f9a8d4 26%, #db2777 54%, #c084fc 78%, #f472b6 100%);
+}
+
+html[data-iridescent="vaporwave"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #ff71ce 0%, #01cdfe 28%, #05ffa1 56%, #b967ff 80%, #ff71ce 100%);
+}
+
+html[data-iridescent="matrix"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #059669 0%, #34d399 26%, #10b981 52%, #6ee7b7 76%, #047857 90%, #059669 100%);
+}
+
+html[data-iridescent="gold"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #d97706 0%, #fbbf24 28%, #fde047 52%, #f59e0b 74%, #b45309 88%, #d97706 100%);
+}
+
+html[data-iridescent="arctic"] {
+  --dw-iri-active: 1;
+  --dw-iri-gradient: linear-gradient(90deg, #38bdf8 0%, #7dd3fc 26%, #a78bfa 52%, #22d3ee 76%, #60a5fa 90%, #38bdf8 100%);
 }
 
 @keyframes dw-iri-glide {
@@ -301,11 +336,15 @@
 }
 
 /* Iridescent Fill on Active Buttons, Tabs, Switches, Brand */
-html:not([data-iridescent="none"]) .dw-iri-bg {
+html:not([data-iridescent="none"]) .dw-iri-bg:not(.dw-tabs__indicator):not(.dw-switch__track) {
   position: relative;
+}
+
+html:not([data-iridescent="none"]) .dw-iri-bg {
   overflow: hidden;
   background: transparent !important;
   color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   isolation: isolate;
 }
 
@@ -316,11 +355,49 @@ html:not([data-iridescent="none"]) .dw-iri-bg::before {
   left: 0;
   width: 200%;
   height: 100%;
-  background: var(--dw-iri-gradient);
+  background-image: linear-gradient(180deg, rgba(6, 6, 14, 0.24), rgba(6, 6, 14, 0.32)), var(--dw-iri-gradient);
+  background-size: 100% 100%, 50% 100%;
+  background-repeat: no-repeat, repeat-x;
   z-index: -1;
   will-change: transform;
   animation: dw-iri-glide 5.5s linear infinite;
   pointer-events: none;
+}
+
+/* Выключенный тумблер Turbo не должен светиться переливом */
+html:not([data-iridescent="none"]) .dw-switch input:not(:checked) + .dw-switch__track.dw-iri-bg {
+  background: var(--dw-border-strong) !important;
+}
+
+html:not([data-iridescent="none"]) .dw-switch input:not(:checked) + .dw-switch__track.dw-iri-bg::before {
+  opacity: 0;
+}
+
+/* Свои пузыри чата в режиме перелива (с приглушённой подложкой для 100% читаемости текста) */
+html:not([data-iridescent="none"]) .dw-chat-bubble--self {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html:not([data-iridescent="none"]) .dw-chat-bubble--self::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+  background-image: linear-gradient(180deg, rgba(8, 8, 16, 0.44), rgba(8, 8, 16, 0.54)), var(--dw-iri-gradient);
+  background-size: 100% 100%, 50% 100%;
+  background-repeat: no-repeat, repeat-x;
+  animation: dw-iri-glide 7s linear infinite;
 }
 
 /* Iridescent Border Accent on Room Pill & Active Highlights */
@@ -399,13 +476,13 @@ body.dw-has-custom-bg .dw-bg-dim {
 }
 
 /* Enhance text contrast when custom background is active */
-body.dw-has-custom-bg[data-theme="minimal-light"],
-body.dw-has-custom-bg[data-theme="cat-light"] {
+html[data-theme="minimal-light"] body.dw-has-custom-bg,
+html[data-theme="cat-light"] body.dw-has-custom-bg {
   --dw-surface-glass: rgba(255, 255, 255, 0.88);
 }
 
-body.dw-has-custom-bg[data-theme="minimal-dark"],
-body.dw-has-custom-bg[data-theme="cat-dark"] {
+html[data-theme="minimal-dark"] body.dw-has-custom-bg,
+html[data-theme="cat-dark"] body.dw-has-custom-bg {
   --dw-surface-glass: rgba(14, 14, 22, 0.82);
 }
 
@@ -481,9 +558,64 @@ body.dw-turbo .dw-url-bar__input-wrap {
 .dw-iri-dot--acid {
   background: linear-gradient(135deg, #a3e635, #22d3ee, #facc15, #4ade80);
 }
+.dw-iri-dot--naraka { background: linear-gradient(135deg, #dc2626, #ffffff, #991b1b); }
+.dw-iri-dot--ocean { background: linear-gradient(135deg, #0284c7, #06b6d4, #1d4ed8); }
+.dw-iri-dot--sakura { background: linear-gradient(135deg, #f472b6, #fbcfe8, #c084fc); }
+.dw-iri-dot--vaporwave { background: linear-gradient(135deg, #ff71ce, #01cdfe, #b967ff); }
+.dw-iri-dot--matrix { background: linear-gradient(135deg, #059669, #34d399, #a7f3d0); }
+.dw-iri-dot--gold { background: linear-gradient(135deg, #d97706, #fbbf24, #fef08a); }
+.dw-iri-dot--arctic { background: linear-gradient(135deg, #e0f2fe, #7dd3fc, #c4b5fd); }
 
+.dw-accent-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dw-accent-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: transform 0.16s var(--dw-ease-spring), box-shadow 0.16s ease;
+}
+
+.dw-accent-swatch:active {
+  transform: scale(0.9) translateZ(0);
+}
+
+.dw-accent-swatch.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--dw-accent);
+  transform: scale(1.1) translateZ(0);
+}
+
+.dw-accent-custom {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--dw-input-bg);
+  border: 1.5px dashed var(--dw-border-strong);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.dw-accent-custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-iridescent="none"]) .dw-iri-bg::before {
+  html:not([data-iridescent="none"]) .dw-iri-bg::before,
+  html:not([data-iridescent="none"]) .dw-chat-bubble--self::before {
     animation: none;
   }
 }
